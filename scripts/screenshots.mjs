@@ -11,67 +11,47 @@ async function shot(page, name) {
 }
 
 const browser = await chromium.launch();
+const context = await browser.newContext({
+  ...devices['Pixel 7'],
+  viewport: { width: 390, height: 800 },
+  locale: 'es-ES',
+});
+const page = await context.newPage();
+await page.addInitScript(() => {
+  window.__MINIATURAS_DEMO_DELAY_MS = 200;
+});
+await page.goto(preview);
+await page.getByTestId('demo-btn').click();
+await page.getByTestId('demo-banner').waitFor();
 
-async function openDemo(context) {
-  const page = await context.newPage();
-  await page.addInitScript(() => {
-    window.__MINIATURAS_DEMO_DELAY_MS = 200;
-  });
-  await page.goto(preview);
-  await page.getByTestId('demo-btn').click();
-  await page.getByTestId('demo-banner').waitFor();
-  return page;
-}
+await page.goto(`${preview}/#/nuevo`);
+await page.getByTestId('nombre-proyecto').fill('Práctica');
+await page.getByTestId('foto-frontal').setInputFiles(path.join(process.cwd(), 'tests/fixtures/mini-frontal.png'));
+await page.locator('.photo-stage img').first().waitFor();
+await page.getByTestId('paso-proyecto-siguiente').click();
+await page.getByTestId('paso-proyecto-siguiente').click();
+await page.getByTestId('luz-dir-45').click();
+await page.getByTestId('luz-card').waitFor();
+await shot(page, 'movil_luz.png');
 
-{
-  const context = await browser.newContext({
-    ...devices['Pixel 7'],
-    viewport: { width: 412, height: 915 },
-    locale: 'es-ES',
-  });
-  const page = await openDemo(context);
-  await shot(page, 'movil_inicio.png');
+await page.goto(`${preview}/#/`);
+await page.getByTestId('proyecto-demo-proyecto-listo').click();
+await page.getByTestId('capa-luz').click();
+await page.getByTestId('leyenda-luz').waitFor();
+await shot(page, 'movil_resultado_luz.png');
 
-  await page.getByTestId('proyecto-demo-proyecto-listo').click();
-  await page.getByTestId('resultado').waitFor();
-  await shot(page, 'movil_resultado.png');
+await page.getByTestId('abrir-guia').click();
+await page.getByTestId('guia-paso').waitFor();
+await shot(page, 'movil_guia_paso.png');
 
-  await page.getByTestId('abrir-guia').click();
-  await page.getByTestId('guia-paso').waitFor();
-  await shot(page, 'movil_guia_paso.png');
-
-  await page.goto(`${preview}/#/nuevo`);
-  await page.getByTestId('nombre-proyecto').fill('Explorador');
-  await page.getByTestId('foto-frontal').setInputFiles(path.join(process.cwd(), 'tests/fixtures/mini-frontal.png'));
-  await page.locator('.photo-stage img').first().waitFor();
-  await page.getByTestId('paso-proyecto-siguiente').click();
-  await page.getByTestId('paso-proyecto-siguiente').click();
-  await page.getByTestId('atajo-tres').click();
-  await page.getByTestId('luz-card').waitFor();
-  await shot(page, 'movil_luz.png');
-
-  await page.goto(`${preview}/#/inventario/fotos`);
-  await page.getByTestId('botes-input').waitFor();
-  await page.getByTestId('botes-input').setInputFiles(path.join(process.cwd(), 'tests/fixtures/botes.png'));
-  await page.getByTestId('enviar-pinturas').click();
+await page.goto(`${preview}/#/inventario/fotos`);
+await page.getByTestId('botes-input').setInputFiles(path.join(process.cwd(), 'tests/fixtures/botes.png'));
+await page.getByTestId('enviar-pinturas').click();
   await page.getByTestId('revision-pinturas').waitFor({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  await page.getByText('Posible duplicado de «Rojo estandarte»').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(200);
   await shot(page, 'movil_revision_pinturas.png');
-  await context.close();
-}
-
-{
-  const context = await browser.newContext({
-    ...devices['Desktop Chrome'],
-    viewport: { width: 1280, height: 800 },
-    locale: 'es-ES',
-  });
-  const page = await openDemo(context);
-  await page.getByTestId('proyecto-demo-proyecto-listo').click();
-  await page.getByTestId('abrir-guia').click();
-  await page.getByTestId('guia-paso').waitFor();
-  await shot(page, 'escritorio_guia.png');
-  await context.close();
-}
 
 await browser.close();
 console.log('screenshots written');

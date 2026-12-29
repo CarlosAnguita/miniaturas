@@ -53,6 +53,7 @@ const ui = {
   zoneEdit: null,
   revisionText: '',
   waitTimer: null,
+  mapaCapa: 'zonas',
 };
 
 function parseRoute() {
@@ -121,7 +122,7 @@ function banners() {
       h('div', {
         class: 'banner demo',
         dataset: { testid: 'demo-banner' },
-        text: 'Modo demo: datos de ejemplo ficticios. No se usa ningún token ni el repositorio real.',
+        text: 'Demo: datos de ejemplo, sin token.',
       }),
     );
   }
@@ -600,7 +601,7 @@ function renderRevision(root, id) {
       id,
       items: (resp.pinturas || []).map((p, i) => ({
         key: `r${i}`,
-        keep: true,
+        keep: !possibleDuplicate(p, state.inventario.pinturas),
         nombre: p.nombre || '',
         marca: p.marca || '',
         color: p.color,
@@ -608,7 +609,8 @@ function renderRevision(root, id) {
         confianza: p.confianza,
         duda: p.duda || '',
         duplicada_de: p.duplicada_de || '',
-        duplicadaDe: p.duplicada_de || '',
+        foto: p.foto || '',
+        punto: p.punto || null,
       })),
     };
   }
@@ -625,13 +627,11 @@ function renderRevision(root, id) {
       dataset: { testid: `rev-${item.key}` },
     });
     card.append(
-      h('button', {
-        class: 'review-row',
-        type: 'button',
-        dataset: { testid: `rev-toggle-${item.key}` },
-        onClick: () => { item.open = !item.open; render(); },
-      },
-        h('div', { class: 'swatch', style: { background: item.color } }),
+      h('div', { class: 'review-row' },
+        item.foto && item.punto ? h('canvas', {
+          class: 'foto-recorte',
+          dataset: { testid: `rev-recorte-${item.key}`, foto: item.foto, x: String(item.punto[0]), y: String(item.punto[1]) },
+        }) : h('div', { class: 'swatch', style: { background: item.color } }),
         h('div', { class: 'stack' },
           h('strong', { text: item.nombre || 'Sin nombre' }),
           h('span', { class: 'muted', text: ETIQUETAS_TIPO[item.tipo] || item.tipo }),
@@ -656,6 +656,13 @@ function renderRevision(root, id) {
           dataset: { testid: `rev-keep-${item.key}` },
           text: item.keep ? 'Incluida' : 'Descartada',
           onClick: () => { item.keep = !item.keep; render(); },
+        }),
+        h('button', {
+          class: 'btn keep-toggle',
+          type: 'button',
+          dataset: { testid: `rev-editar-${item.key}` },
+          text: 'Editar',
+          onClick: () => { item.open = !item.open; render(); },
         }),
       ),
     );
@@ -697,6 +704,27 @@ function renderRevision(root, id) {
     }),
   );
   root.append(header('Clasificación', 'Confirma antes de guardar'), ...banners(), box);
+  queueMicrotask(() => pintarRecortes());
+}
+
+async function pintarRecortes() {
+  const nodes = document.querySelectorAll('canvas.foto-recorte');
+  for (const canvas of nodes) {
+    const url = await ensureFoto(canvas.dataset.foto);
+    if (!url) continue;
+    const img = new Image();
+    img.src = url;
+    await img.decode().catch(() => {});
+    if (!img.width) continue;
+    const size = 56;
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const cx = Number(canvas.dataset.x) * img.width;
+    const cy = Number(canvas.dataset.y) * img.height;
+    const side = Math.min(img.width, img.height) * 0.28;
+    ctx.drawImage(img, cx - side / 2, cy - side / 2, side, side, 0, 0, size, size);
+  }
 }
 
 function emptyProjectDraft() {
@@ -925,21 +953,20 @@ function renderLuzCard(d) {
     h('p', { text: 'Elige de dónde viene la luz. La previsualización es aproximada y sirve para orientar luces y sombras.' }),
     h('div', { class: 'luz-layout' },
       h('div', { class: 'stack' },
-        viewToggle(vista, Boolean(d.traseraUrl), (v) => { d.vista = v; render(); }),
-        url ? photoStage({ url, vista, luz: d.luz, foco: d.foco, marcas: d.marcas, mode: 'luz' }) : h('p', { class: 'muted', text: 'Añade la foto frontal para ver la luz.' }),
-        h('p', { class: 'banner', dataset: { testid: 'luz-aprox' }, text: 'Previsualización aproximada. El punto dorado marca de dónde viene la luz.' }),
+        h('div', { class: 'luz-foto' },
+          viewToggle(vista, Boolean(d.traseraUrl), (v) => { d.vista = v; render(); }),
+          url ? photoStage({ url, vista, luz: d.luz, foco: d.foco, marcas: d.marcas, mode: 'luz' }) : h('p', { class: 'muted', text: 'Añade la foto frontal para ver la luz.' }),
+          h('p', { class: 'banner', dataset: { testid: 'luz-aprox' }, text: 'Previsualización aproximada. El punto dorado marca de dónde viene la luz.' }),
+        ),
       ),
       h('div', { class: 'luz-controls' },
-        h('div', { class: 'btn-row' },
-          h('button', { class: d.luz.atajo === 'cenital' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-cenital' }, text: 'Cenital', onClick: () => { Object.assign(d.luz, ATAJOS.cenital); persistDraft(); render(); } }),
-          h('button', { class: d.luz.atajo === 'tres_cuartos' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-tres' }, text: 'Tres cuartos', onClick: () => { Object.assign(d.luz, ATAJOS.tres_cuartos); persistDraft(); render(); } }),
-          h('button', { class: d.luz.atajo === 'lateral' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-lateral' }, text: 'Lateral', onClick: () => { Object.assign(d.luz, ATAJOS.lateral); persistDraft(); render(); } }),
-        ),
-        h('p', { class: 'help', text: 'Toca una dirección. En la foto trasera, izquierda y derecha se invierten.' }),
-        h('div', { class: 'light-ring' },
-          dirBtn('Arriba izq.', 315, d), dirBtn('Arriba', 0, d), dirBtn('Arriba der.', 45, d),
+        h('p', { class: 'help', text: 'Vista desde arriba. Toca la dirección de la luz. La altura se ajusta solo con la elevación.' }),
+        h('div', { class: 'luz-brujula', dataset: { testid: 'luz-brujula' } },
+          h('div'), dirBtn('Frente', 0, d), h('div'),
+          dirBtn('Frente izq.', 315, d), h('div', { class: 'luz-figura', text: 'Figura' }), dirBtn('Frente der.', 45, d),
           dirBtn('Izquierda', 270, d), h('div'), dirBtn('Derecha', 90, d),
-          dirBtn('Abajo izq.', 225, d), dirBtn('Detrás', 180, d), dirBtn('Abajo der.', 135, d),
+          dirBtn('Detrás izq.', 225, d), h('div'), dirBtn('Detrás der.', 135, d),
+          h('div'), dirBtn('Detrás', 180, d), h('div'),
         ),
         h('label', { class: 'field' }, `Elevación: ${d.luz.elevacion}°`, h('input', {
           type: 'range', min: '0', max: '90', value: String(d.luz.elevacion),
@@ -961,13 +988,16 @@ function renderLuzCard(d) {
 }
 
 function dirBtn(label, azimut, d) {
+  const activo = d.luz.azimut === azimut;
   return h('button', {
-    class: 'btn',
+    class: activo ? 'btn selected' : 'btn',
     type: 'button',
+    dataset: { testid: `luz-dir-${azimut}` },
     text: label,
     onClick: () => {
       d.luz.azimut = azimut;
       delete d.luz.atajo;
+      persistDraft();
       render();
     },
   });
@@ -1080,6 +1110,33 @@ async function renderResultado(root, id) {
     h('div', { class: 'split' },
     h('section', { class: 'card stack' },
       h('h2', { text: 'Fotos, zonas, foco y mapa de luz' }),
+      h('button', {
+        class: 'btn forest block',
+        type: 'button',
+        dataset: { testid: 'abrir-guia' },
+        text: 'Abrir la guía paso a paso',
+        onClick: () => { ui.guideIndex = 0; go(`/guia/${proyecto.id}`); },
+      }),
+      h('div', { class: 'btn-row' },
+        h('button', {
+          class: (ui.mapaCapa || 'zonas') === 'zonas' ? 'btn primary' : 'btn',
+          type: 'button',
+          dataset: { testid: 'capa-zonas' },
+          text: 'Zonas',
+          onClick: () => { ui.mapaCapa = 'zonas'; render(); },
+        }),
+        h('button', {
+          class: ui.mapaCapa === 'luz' ? 'btn primary' : 'btn',
+          type: 'button',
+          dataset: { testid: 'capa-luz' },
+          text: 'Luz',
+          onClick: () => { ui.mapaCapa = 'luz'; render(); },
+        }),
+      ),
+      ui.mapaCapa === 'luz' ? h('div', { class: 'leyenda', dataset: { testid: 'leyenda-luz' } },
+        h('span', { class: 'leyenda-luz', text: 'Luces' }),
+        h('span', { class: 'leyenda-sombra', text: 'Sombras' }),
+      ) : h('p', { class: 'help', text: 'Contorno de las zonas.' }),
       viewToggle(vistaReal, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
       photoStage({
         url,
@@ -1089,6 +1146,7 @@ async function renderResultado(root, id) {
         luces: guia.mapa_luz.luces,
         sombras: guia.mapa_luz.sombras,
         mode: 'result',
+        capa: ui.mapaCapa || 'zonas',
         onTap: ui.zoneEdit ? (punto) => applyZoneTap(proyecto, guia, punto, vistaReal) : null,
         editableHint: ui.zoneEdit ? 'Toca para colocar el punto o el centro seleccionado.' : '',
       }),
@@ -1126,13 +1184,6 @@ async function renderResultado(root, id) {
         dataset: { testid: 'pedir-revision' },
         text: 'Enviar revisión a Pincelín',
         onClick: () => pedirRevision(proyecto, guia, zonas),
-      }),
-      h('button', {
-        class: 'btn forest block',
-        type: 'button',
-        dataset: { testid: 'abrir-guia' },
-        text: 'Abrir la guía paso a paso',
-        onClick: () => { ui.guideIndex = 0; go(`/guia/${proyecto.id}`); },
       }),
       h('button', {
         class: 'btn',
@@ -1287,7 +1338,11 @@ async function renderGuia(root, id) {
     header(proyecto.nombre, `Paso ${ui.guideIndex + 1} de ${pasos.length}`),
     ...banners(),
     h('section', { class: 'guia-shell', dataset: { testid: 'guia-paso' } },
-      h('div', { class: 'split' },
+      h('div', { class: 'guia-cabeza' },
+        h('span', { class: 'badge fase', text: ETIQUETAS_FASE[paso.fase] || paso.fase }),
+        h('h1', { text: paso.titulo }),
+      ),
+      h('div', { class: 'split guia-cuerpo' },
         h('div', { class: 'card stack' },
           viewToggle(vista, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
           photoStage({
@@ -1304,8 +1359,6 @@ async function renderGuia(root, id) {
           h('button', { class: 'btn', type: 'button', text: 'Ampliar foto', onClick: () => { ui.zoom = true; render(); } }),
         ),
         h('div', { class: 'card stack' },
-          h('span', { class: 'badge', text: ETIQUETAS_FASE[paso.fase] || paso.fase }),
-          h('h1', { text: paso.titulo }),
           h('h2', { text: 'Pinturas' }),
           ...renderPasoPinturas(paso, state.solicitudes[proyecto.solicitud_actual]?.inventario || state.inventario.pinturas),
           infoBlock('Dónde', paso.donde),
@@ -1314,7 +1367,9 @@ async function renderGuia(root, id) {
           infoBlock('Error típico', paso.error_tipico),
           infoBlock('Arreglo', paso.arreglo),
           infoBlock('Cuándo parar', paso.cuando_parar),
-          h('p', { class: 'help', text: ui.wakeMsg }),
+          ui.wakeMsg && !ui.wakeMsg.startsWith('No ') && !ui.wakeMsg.startsWith('Este ')
+            ? h('p', { class: 'help', text: ui.wakeMsg })
+            : null,
           h('button', { class: 'btn block', type: 'button', dataset: { testid: 'indice-pasos' }, text: 'Índice de pasos', onClick: () => { ui.showIndex = !ui.showIndex; render(); } }),
           h('button', { class: 'btn block', type: 'button', text: 'Volver al resultado', onClick: () => go(`/resultado/${proyecto.id}`) }),
         ),

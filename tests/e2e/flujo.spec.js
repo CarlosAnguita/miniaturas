@@ -59,7 +59,7 @@ async function crearProyecto(page) {
   await page.getByTestId('paso-proyecto-siguiente').click();
   await page.getByTestId('esquema-texto').fill('Capa verde y escudo rojo');
   await page.getByTestId('paso-proyecto-siguiente').click();
-  await page.getByTestId('atajo-tres').click();
+    await page.getByTestId('luz-dir-45').click();
   await expect(page.getByTestId('luz-aprox')).toBeVisible();
   await expect(page.getByTestId('luz-indicador')).toBeVisible();
   await page.getByTestId('paso-proyecto-siguiente').click();
@@ -85,6 +85,7 @@ test.describe('flujo completo con API simulada', () => {
     await expect(page.getByText('Posible duplicado')).toBeVisible();
     await page.getByTestId('guardar-revision').click();
     await expect(page.getByTestId('paint-list').getByText('Verde musgo')).toBeVisible();
+    await expect(page.getByTestId('paint-list').getByText('Rojo forja')).toHaveCount(1);
 
     await crearProyecto(page);
     await expect(page.getByTestId('resultado')).toBeVisible({ timeout: 20_000 });
@@ -96,7 +97,8 @@ test.describe('flujo completo con API simulada', () => {
     await page.getByTestId('abrir-guia').click();
     await expect(page.getByTestId('guia-paso')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Imprimar en negro' })).toBeVisible();
-    for (let i = 0; i < 4; i += 1) await page.getByTestId('paso-siguiente').click();
+    await page.getByTestId('indice-pasos').click();
+    await page.getByRole('button', { name: /Borde dorado del escudo/ }).click();
     await expect(page.getByTestId('pintura-faltante')).toBeVisible();
     await expect(page.getByText('Pintura que falta')).toBeVisible();
     await page.getByTestId('marcar-hecho').click();
@@ -157,7 +159,7 @@ test.describe('modo demo y sin conexión', () => {
     await page.getByTestId('abrir-guia').click();
     await expect(page.getByTestId('guia-paso')).toBeVisible();
     await page.getByTestId('indice-pasos').click();
-    await page.getByRole('button', { name: /Forro de la capa/ }).click();
+    await page.getByRole('button', { name: /Borde dorado del escudo/ }).click();
     await expect(page.getByTestId('pintura-faltante')).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();

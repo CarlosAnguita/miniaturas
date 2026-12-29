@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION, nowIso } from './contract.js';
-import { makeFigureJpeg, makePlaceholderJpeg } from './photos.js';
+import { makeBottlesJpeg, makeFigureJpeg } from './photos.js';
 
 export const DEMO_PINTURAS = [
   { id: 'demo-imp-negra', nombre: 'Negro imprimación', marca: 'Ejemplo', color: '#1a1a1a', tipo: 'imprimacion' },
@@ -10,6 +10,7 @@ export const DEMO_PINTURAS = [
   { id: 'demo-metal', nombre: 'Acero', marca: 'Ejemplo', color: '#9aa0a8', tipo: 'metalica' },
   { id: 'demo-lavado', nombre: 'Lavado tierra', marca: 'Ejemplo', color: '#5a4030', tipo: 'lavado' },
   { id: 'demo-hueso', nombre: 'Hueso', marca: 'Ejemplo', color: '#e6d3b0', tipo: 'acrilica' },
+  { id: 'demo-marron', nombre: 'Marrón tierra', marca: 'Ejemplo', color: '#6b4a32', tipo: 'acrilica' },
 ];
 
 export function demoInventario() {
@@ -20,22 +21,27 @@ export function demoInventario() {
   };
 }
 
-export function demoClasificacion() {
+export function demoClasificacion(foto = 'fotos/demo-botes.jpg') {
   return [
     {
-      nombre: 'Verde bosque',
+      nombre: 'Rojo estandarte',
       marca: 'Ejemplo',
-      color: '#2f5d50',
+      color: '#8c302a',
       tipo: 'acrilica',
       confianza: 'alta',
+      foto,
+      punto: [0.18, 0.58],
+      duplicada_de: 'demo-rojo',
     },
     {
-      nombre: 'Ocre dudoso',
+      nombre: 'Ocre de etiqueta',
       marca: 'Ejemplo',
       color: '#c4a15a',
       tipo: 'acrilica',
       confianza: 'media',
       duda: 'La etiqueta se lee mal: podría ser ocre o hueso.',
+      foto,
+      punto: [0.40, 0.56],
     },
     {
       nombre: 'Azul lavado',
@@ -44,14 +50,17 @@ export function demoClasificacion() {
       tipo: 'lavado',
       confianza: 'baja',
       duda: 'El tapón tapa el nombre. Confirma el color y el tipo.',
+      foto,
+      punto: [0.62, 0.57],
     },
     {
-      nombre: 'Verde bosque',
+      nombre: 'Verde hoja',
       marca: 'Ejemplo',
-      color: '#2f5d50',
+      color: '#6f9b6a',
       tipo: 'acrilica',
       confianza: 'alta',
-      duplicada_de: 'demo-verde-base',
+      foto,
+      punto: [0.82, 0.58],
     },
   ];
 }
@@ -64,20 +73,20 @@ export function demoGuiaRespuesta(solicitudId) {
     creada: nowIso(),
     estado: 'ok',
     resumen:
-      'Guerrero de ejemplo con capa verde, escudo rojo y metal en el arma. Luz de tres cuartos desde la derecha.',
+      'Figura de práctica con capa verde, escudo rojo y metal en arma y casco. Luz cálida de tres cuartos desde la derecha.',
     esquema: {
       explicacion:
-        'El verde de la capa manda, el rojo del escudo acompaña y el acero del arma es el acento. Así la figura se lee de lejos.',
+        'El rojo y el verde son complementarios. El rojo se limita al escudo para no competir con la cara, que es el foco. El verde de la capa manda y el metal queda en arma, casco y borde.',
       colores: [
-        { rol: 'dominante', color: '#2f5d50', nombre: 'Verde bosque', donde: 'Capa y túnica' },
+        { rol: 'dominante', color: '#2f5d50', nombre: 'Verde bosque', donde: 'Capa' },
         { rol: 'secundario', color: '#8c302a', nombre: 'Rojo estandarte', donde: 'Escudo' },
-        { rol: 'acento', color: '#9aa0a8', nombre: 'Acero', donde: 'Arma y casco' },
+        { rol: 'acento', color: '#c4a15a', nombre: 'Dorado', donde: 'Borde del escudo' },
       ],
     },
     foco: {
       vista: 'frontal',
       punto: [0.5, 0.26],
-      explicacion: 'La cara y el casco son lo primero que se mira.',
+      explicacion: 'La cara es lo primero que se mira; el rojo del escudo no debe robarle atención.',
     },
     zonas: [
       {
@@ -85,7 +94,10 @@ export function demoGuiaRespuesta(solicitudId) {
         nombre: 'Capa',
         material: 'tela',
         color: '#2f5d50',
-        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.52, rx: 0.16, ry: 0.22 }],
+        formas: [
+          { vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.52, rx: 0.16, ry: 0.22 },
+          { vista: 'trasera', tipo: 'elipse', cx: 0.5, cy: 0.52, rx: 0.16, ry: 0.22 },
+        ],
       },
       {
         id: 'zona-escudo',
@@ -102,6 +114,16 @@ export function demoGuiaRespuesta(solicitudId) {
         formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.26, rx: 0.1, ry: 0.09 }],
       },
       {
+        id: 'zona-casco',
+        nombre: 'Casco',
+        material: 'metal',
+        color: '#9aa0a8',
+        formas: [
+          { vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.20, rx: 0.11, ry: 0.06 },
+          { vista: 'trasera', tipo: 'elipse', cx: 0.5, cy: 0.20, rx: 0.11, ry: 0.06 },
+        ],
+      },
+      {
         id: 'zona-arma',
         nombre: 'Arma',
         material: 'metal',
@@ -112,18 +134,28 @@ export function demoGuiaRespuesta(solicitudId) {
         id: 'zona-peana',
         nombre: 'Peana',
         material: 'peana',
-        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.86, rx: 0.24, ry: 0.045 }],
+        formas: [
+          { vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.86, rx: 0.24, ry: 0.045 },
+          { vista: 'trasera', tipo: 'elipse', cx: 0.5, cy: 0.86, rx: 0.24, ry: 0.045 },
+        ],
       },
     ],
     mapa_luz: {
-      nota: 'Luces a la derecha y arriba; sombras a la izquierda y bajo los volúmenes. Es un mapa aproximado.',
-      luces: [{ vista: 'frontal', tipo: 'elipse', cx: 0.58, cy: 0.34, rx: 0.08, ry: 0.1 }],
-      sombras: [{ vista: 'frontal', tipo: 'elipse', cx: 0.40, cy: 0.58, rx: 0.09, ry: 0.12 }],
+      nota: 'Luz cálida de tres cuartos desde la derecha. En la trasera, izquierda y derecha se invierten.',
+      luces: [
+        { vista: 'frontal', tipo: 'elipse', cx: 0.54, cy: 0.25, rx: 0.06, ry: 0.05 },
+        { vista: 'frontal', tipo: 'elipse', cx: 0.58, cy: 0.40, rx: 0.05, ry: 0.05 },
+        { vista: 'trasera', tipo: 'elipse', cx: 0.42, cy: 0.28, rx: 0.06, ry: 0.05 },
+      ],
+      sombras: [
+        { vista: 'frontal', tipo: 'elipse', cx: 0.40, cy: 0.56, rx: 0.08, ry: 0.1 },
+        { vista: 'trasera', tipo: 'elipse', cx: 0.60, cy: 0.56, rx: 0.08, ry: 0.1 },
+      ],
     },
     avisos: [
       {
-        falta: 'Un violeta para el forro de la capa',
-        alternativa: 'Mezcla Rojo estandarte con un poco de Verde bosque y oscurece con lavado.',
+        falta: 'Un dorado para el borde del escudo',
+        alternativa: 'Usa Acero y, encima, un lavado tierra muy diluido para calentar el metal.',
       },
     ],
     pasos: [
@@ -134,10 +166,10 @@ export function demoGuiaRespuesta(solicitudId) {
         zonas: [],
         pinturas: [{ partes: [{ pintura_id: 'demo-imp-negra', proporcion: 1 }] }],
         donde: 'Toda la miniatura, incluida la peana.',
-        como: 'Capas finas y uniformes, sin charcos en los recovecos.',
+        como: 'Si es en spray, agita bien y aplica pasadas cortas a unos 20–30 cm, en un sitio ventilado. Si es a pincel, capas finas sin charcos.',
         para_que: 'Da agarre a las capas siguientes y unifica el color de partida.',
-        error_tipico: 'Dejar grumos o zonas brillantes sin cubrir.',
-        arreglo: 'Lija con suavidad el grumo y vuelve a imprimar esa zona.',
+        error_tipico: 'Dejar zonas brillantes sin cubrir o charcos en los recovecos.',
+        arreglo: 'Cuando seque, vuelve a imprimar solo la zona que haya quedado descubierta.',
         cuando_parar: 'Cuando no se vea el plástico y el negro sea mate.',
       },
       {
@@ -149,9 +181,54 @@ export function demoGuiaRespuesta(solicitudId) {
         donde: 'Toda la tela de la capa, sin invadir la cara ni el escudo.',
         como: 'Dos capas finas. Deja secar entre una y otra.',
         para_que: 'Cubre el negro y deja un verde sólido para sombrear después.',
-        error_tipico: 'Pintar demasiado espeso y tapar los pliegues.',
-        arreglo: 'Si aún está húmedo, retira el exceso. Si ya secó, alisa con una capa fina.',
+        error_tipico: 'Cargar demasiado el pincel y dejar un charco mientras la pintura sigue húmeda.',
+        arreglo: 'Con la pintura aún húmeda, retira el exceso con el pincel casi seco.',
         cuando_parar: 'Cuando el verde cubra sin transparentar el negro.',
+      },
+      {
+        id: 'paso-escudo-base',
+        fase: 'base',
+        titulo: 'Base del escudo',
+        zonas: ['zona-escudo'],
+        pinturas: [{ partes: [{ pintura_id: 'demo-rojo', proporcion: 1 }] }],
+        donde: 'Solo el escudo, sin pasar al brazo ni a la capa.',
+        como: 'Dos capas finas de Rojo estandarte.',
+        para_que: 'El rojo queda limitado al escudo y no compite con la cara.',
+        error_tipico: 'Manchar la capa o el brazo con el rojo.',
+        arreglo: 'Si aún está húmedo, limpia el exceso. Si ya cubrió, repinta el verde o la piel.',
+        cuando_parar: 'Cuando el rojo sea opaco y el borde del escudo siga limpio.',
+      },
+      {
+        id: 'paso-cara-base',
+        fase: 'base',
+        titulo: 'Base de la cara',
+        zonas: ['zona-cara'],
+        pinturas: [{ partes: [{ pintura_id: 'demo-piel', proporcion: 1 }] }],
+        donde: 'Cara y orejas, sin entrar en el casco.',
+        como: 'Una o dos capas finas de Piel media.',
+        para_que: 'Deja la piel cubierta y con los rasgos visibles antes de sombrear.',
+        error_tipico: 'Cubrir con una capa gruesa y tapar los rasgos.',
+        arreglo: 'Si aún está húmeda, retira el exceso. Si ya tapó un rasgo, recupéralo con una línea fina de lavado cuando toque el foco.',
+        cuando_parar: 'Cuando la piel cubra y ojos, nariz y boca sigan leyéndose.',
+      },
+      {
+        id: 'paso-metal-base',
+        fase: 'base',
+        titulo: 'Base de arma y casco',
+        zonas: ['zona-arma', 'zona-casco'],
+        pinturas: [
+          { partes: [{ pintura_id: 'demo-metal', proporcion: 1 }] },
+          {
+            partes: [{ pintura_id: 'demo-lavado', proporcion: 1 }],
+            nota: 'Después de la base de Acero, un lavado tierra muy diluido en los recovecos.',
+          },
+        ],
+        donde: 'Hoja del arma y casco, sin invadir la cara ni la capa.',
+        como: 'Primero Acero en capa fina. Cuando seque, un lavado tierra en juntas y recovecos.',
+        para_que: 'El metal queda asentado antes del pincel seco de los filos.',
+        error_tipico: 'Dejar el lavado encharcado sobre toda la hoja.',
+        arreglo: 'Si aún está húmedo, retira el exceso de las zonas que deben quedar claras.',
+        cuando_parar: 'Cuando el metal cubra y el lavado solo oscurezca los huecos.',
       },
       {
         id: 'paso-capa-sombra',
@@ -162,10 +239,11 @@ export function demoGuiaRespuesta(solicitudId) {
         pinturas: [
           {
             partes: [
-              { pintura_id: 'demo-verde-base', proporcion: 2 },
-              { pintura_id: 'demo-lavado', proporcion: 1 },
+              { pintura_id: 'demo-verde-base', proporcion: 1 },
+              { pintura_id: 'demo-lavado', proporcion: 4 },
             ],
-            resultado: '#243f36',
+            resultado: '#3d4a32',
+            nota: 'También puedes usar solo el lavado, sin mezclar.',
           },
         ],
         donde: 'Pliegues y el lado izquierdo, lejos de la luz.',
@@ -181,71 +259,104 @@ export function demoGuiaRespuesta(solicitudId) {
         titulo: 'Luces de la capa',
         zonas: ['zona-capa'],
         resaltar: 'luces',
-        pinturas: [{ partes: [{ pintura_id: 'demo-verde-luz', proporcion: 1 }] }],
+        pinturas: [
+          {
+            partes: [
+              { pintura_id: 'demo-verde-base', proporcion: 1 },
+              { pintura_id: 'demo-verde-luz', proporcion: 1 },
+            ],
+            resultado: '#4f7c5d',
+          },
+        ],
         donde: 'Crestas de los pliegues que miran a la luz.',
-        como: 'Líneas finas siguiendo el pliegue, no manchas redondas.',
-        para_que: 'Marca de dónde viene la luz y da vida al verde.',
+        como: 'Líneas finas con la mezcla 1:1, no manchas redondas.',
+        para_que: 'Suaviza el salto entre el verde base y la luz.',
         error_tipico: 'Iluminar también el lado en sombra.',
         arreglo: 'Cubre esa luz indebida con el verde base.',
         cuando_parar: 'Cuando las crestas destaquen y el resto siga en tono medio.',
       },
       {
-        id: 'paso-forro',
-        fase: 'base',
-        titulo: 'Forro de la capa',
-        zonas: ['zona-capa'],
+        id: 'paso-cara-foco',
+        fase: 'foco',
+        titulo: 'Foco de la cara',
+        zonas: ['zona-cara'],
+        resaltar: 'luces',
+        pinturas: [
+          { partes: [{ pintura_id: 'demo-lavado', proporcion: 1 }], nota: 'Lavado en los recovecos de ojos, nariz y boca.' },
+          {
+            partes: [
+              { pintura_id: 'demo-piel', proporcion: 1 },
+              { pintura_id: 'demo-hueso', proporcion: 1 },
+            ],
+            resultado: '#d5b695',
+            nota: 'Luces de la frente, pómulos y nariz.',
+          },
+        ],
+        donde: 'Recovecos de la cara y los puntos que miran a la luz.',
+        como: 'Primero el lavado en las sombras pequeñas. Luego la mezcla de Piel media y Hueso en las luces.',
+        para_que: 'La cara es el foco: tiene que leerse antes que el escudo.',
+        error_tipico: 'Tapar los rasgos con una luz demasiado ancha.',
+        arreglo: 'Recupera el rasgo con una línea fina de lavado.',
+        cuando_parar: 'Cuando la cara se lea y el resto de la figura quede en segundo plano.',
+      },
+      {
+        id: 'paso-metal-seco',
+        fase: 'luces',
+        titulo: 'Filos a pincel seco',
+        zonas: ['zona-arma', 'zona-casco'],
+        resaltar: 'luces',
+        pinturas: [{ partes: [{ pintura_id: 'demo-metal', proporcion: 1 }] }],
+        donde: 'Filos del arma y rebordes del casco.',
+        como: 'Pincel casi seco, un trazo por arista, después de la base y el lavado.',
+        para_que: 'Marca el metal sin cubrir el lavado de los recovecos.',
+        error_tipico: 'Pasar el pincel seco por zonas de tela o piel.',
+        arreglo: 'Repinta el color de la zona invadida.',
+        cuando_parar: 'Cuando cada filo tenga una línea estrecha y el resto del metal siga en tono base.',
+      },
+      {
+        id: 'paso-borde-escudo',
+        fase: 'luces',
+        titulo: 'Borde dorado del escudo',
+        zonas: ['zona-escudo'],
         pinturas: [
           {
             partes: [],
-            resultado: '#6b3a6e',
-            nota: 'Hace falta un violeta medio para el forro. No está en tu inventario.',
+            resultado: '#c4a15a',
+            nota: 'Hace falta un dorado para el borde. Si no lo tienes, usa Acero y encima un lavado tierra muy diluido.',
           },
         ],
-        donde: 'El interior visible del forro, junto al borde de la capa.',
-        como: 'Cuando tengas el violeta, aplícalo en dos capas finas.',
-        para_que: 'El forro distinto hace que la capa se lea como tela con interior.',
-        error_tipico: 'Usar el mismo verde y perder el contraste del forro.',
-        arreglo: 'Si ya pintaste verde, cubre el forro cuando consigas el violeta.',
-        cuando_parar: 'Cuando el violeta cubra el negro y el borde quede limpio.',
-      },
-      {
-        id: 'paso-cara',
-        fase: 'tono_medio',
-        titulo: 'Cara y piel',
-        zonas: ['zona-cara'],
-        pinturas: [{ partes: [{ pintura_id: 'demo-piel', proporcion: 1 }] }],
-        donde: 'Cara, orejas y manos si se ven.',
-        como: 'Capa fina. Evita entrar en el casco.',
-        para_que: 'La piel es el punto focal: tiene que verse limpia.',
-        error_tipico: 'Dejar el tono demasiado rosa o demasiado oscuro.',
-        arreglo: 'Corrige con una capa fina del mismo tono, bien mezclado.',
-        cuando_parar: 'Cuando la piel cubra y los rasgos sigan visibles.',
-      },
-      {
-        id: 'paso-metal',
-        fase: 'luces',
-        titulo: 'Arma y casco metálicos',
-        zonas: ['zona-arma'],
-        pinturas: [{ partes: [{ pintura_id: 'demo-metal', proporcion: 1 }] }],
-        donde: 'Hoja del arma y rebordes del casco.',
-        como: 'Pincel casi seco en los filos para un brillo controlado.',
-        para_que: 'El metal es el acento: poco, pero nítido.',
-        error_tipico: 'Cubrir de plata zonas que deberían ser tela o piel.',
-        arreglo: 'Repinta el color de la zona invadida.',
-        cuando_parar: 'Cuando el metal se lea y los filos tengan un punto de luz.',
+        donde: 'Solo el canto del escudo.',
+        como: 'Una línea fina siguiendo el borde, sin entrar en el rojo.',
+        para_que: 'Separa el escudo de la capa y cierra la silueta.',
+        error_tipico: 'Pintar un borde grueso que se come el rojo.',
+        arreglo: 'Recupera el rojo junto al borde y repite una línea más fina.',
+        cuando_parar: 'Cuando el canto se lea continuo y el rojo siga limpio.',
       },
       {
         id: 'paso-peana',
         fase: 'peana',
-        titulo: 'Peana sencilla',
+        titulo: 'Peana en tono tierra',
         zonas: ['zona-peana'],
-        pinturas: [{ partes: [{ pintura_id: 'demo-hueso', proporcion: 1 }] }],
-        donde: 'El borde y la superficie de la peana.',
-        como: 'Pinta el canto primero y luego la parte de arriba.',
-        para_que: 'Una peana limpia termina la figura y no distrae.',
+        pinturas: [{ partes: [{ pintura_id: 'demo-marron', proporcion: 1 }] }],
+        donde: 'La superficie de la peana, sin manchar los pies.',
+        como: 'Capa fina de Marrón tierra, un tono apagado.',
+        para_que: 'Una peana discreta termina la figura y no distrae de la cara.',
+        error_tipico: 'Usar un color vivo que compita con el escudo.',
+        arreglo: 'Cubre el tono vivo con el marrón tierra.',
+        cuando_parar: 'Cuando la superficie esté cubierta y los pies sigan limpios.',
+      },
+      {
+        id: 'paso-peana-canto',
+        fase: 'peana',
+        titulo: 'Canto oscuro de la peana',
+        zonas: ['zona-peana'],
+        pinturas: [{ partes: [{ pintura_id: 'demo-imp-negra', proporcion: 1 }] }],
+        donde: 'Solo el canto de la peana.',
+        como: 'Pinta el borde al final, con la figura ya terminada.',
+        para_que: 'El canto oscuro cierra la peana y la separa de la mesa.',
         error_tipico: 'Manchar los pies al pintar el borde.',
         arreglo: 'Retoca los pies con el color que corresponda.',
-        cuando_parar: 'Cuando el borde esté cubierto y los pies limpios.',
+        cuando_parar: 'Cuando el canto esté cubierto y los pies limpios.',
       },
     ],
   };
@@ -254,7 +365,7 @@ export function demoGuiaRespuesta(solicitudId) {
 export async function seedDemoPhotos(saveFoto) {
   const frontal = await makeFigureJpeg('Frontal de ejemplo', { back: false });
   const trasera = await makeFigureJpeg('Trasera de ejemplo', { back: true });
-  const botes = await makePlaceholderJpeg('Botes de ejemplo', ['#8c302a', '#c4a15a']);
+  const botes = await makeBottlesJpeg();
   await saveFoto('fotos/demo-frontal.jpg', frontal);
   await saveFoto('fotos/demo-trasera.jpg', trasera);
   await saveFoto('fotos/demo-botes.jpg', botes);
@@ -265,7 +376,7 @@ export function demoProyectoListo() {
   return {
     schema_version: SCHEMA_VERSION,
     id: 'demo-proyecto-listo',
-    nombre: 'Guerrero de ejemplo',
+    nombre: 'Figura de práctica',
     creado,
     actualizado: creado,
     fotos: { frontal: 'fotos/demo-frontal.jpg', trasera: 'fotos/demo-trasera.jpg' },
@@ -282,19 +393,19 @@ export function demoSolicitudGuia() {
     creada: nowIso(),
     inventario: DEMO_PINTURAS.map((p) => ({ ...p })),
     proyecto_id: 'demo-proyecto-listo',
-    nombre: 'Guerrero de ejemplo',
+    nombre: 'Figura de práctica',
     fotos: { frontal: 'fotos/demo-frontal.jpg', trasera: 'fotos/demo-trasera.jpg' },
     esquema: {
-      descripcion: 'Capa verde, escudo rojo y arma de acero. Pieza de vitrina, ambientación de bosque.',
+      descripcion: 'Figura de práctica. Capa verde, escudo rojo y metal en arma y casco.',
       colores: [
         { rol: 'dominante', color: '#2f5d50', donde: 'Capa' },
         { rol: 'secundario', color: '#8c302a', donde: 'Escudo' },
-        { rol: 'acento', color: '#9aa0a8', donde: 'Arma' },
+        { rol: 'acento', color: '#c4a15a', donde: 'Borde del escudo' },
       ],
       pide_propuesta: false,
     },
-    luz: { azimut: 45, elevacion: 45, atajo: 'tres_cuartos', temperatura: 'neutra' },
+    luz: { azimut: 45, elevacion: 45, atajo: 'tres_cuartos', temperatura: 'calida' },
     foco: { vista: 'frontal', punto: [0.5, 0.26] },
-    notas: 'Pieza de vitrina. Ambientación de bosque húmedo, luz de tarde.',
+    notas: 'Figura de práctica, no pieza de vitrina. Luz cálida de tarde.',
   };
 }

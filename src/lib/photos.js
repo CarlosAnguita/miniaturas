@@ -99,6 +99,36 @@ export async function makePlaceholderJpeg(label, colors = ['#2f5d50', '#b5452a']
   return makeFigureJpeg(label, { back: String(label).toLowerCase().includes('trasera'), colors });
 }
 
+export async function makeBottlesJpeg() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 800;
+  canvas.height = 500;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f4efe6';
+  ctx.fillRect(0, 0, 800, 500);
+  ctx.fillStyle = '#d9cbb6';
+  ctx.fillRect(0, 390, 800, 110);
+  const bottles = [
+    { x: 144, color: '#8c302a', label: 'Rojo' },
+    { x: 320, color: '#c4a15a', label: 'Ocre' },
+    { x: 496, color: '#2f5490', label: 'Azul' },
+    { x: 656, color: '#6f9b6a', label: 'Hoja' },
+  ];
+  for (const bottle of bottles) {
+    ctx.fillStyle = '#2a2c30';
+    ctx.fillRect(bottle.x - 22, 118, 44, 36);
+    ctx.fillStyle = bottle.color;
+    ctx.fillRect(bottle.x - 36, 154, 72, 220);
+    ctx.fillStyle = '#fffaf2';
+    ctx.fillRect(bottle.x - 28, 230, 56, 54);
+    ctx.fillStyle = '#241c16';
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(bottle.label, bottle.x, 262);
+  }
+  return canvasToJpeg(canvas, 0.86);
+}
+
 export async function makeFigureJpeg(label, { back = false, colors = ['#2f5d50', '#8c302a'] } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = 480;
