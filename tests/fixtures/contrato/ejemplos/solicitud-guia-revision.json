@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "id": "sol-guia-revision",
+  "tipo": "guia",
+  "creada": "2026-03-13T09:00:00+01:00",
+  "inventario": [
+    {
+      "id": "rojo-base-01",
+      "nombre": "Rojo forja",
+      "marca": "Taller Norte",
+      "color": "#8b1e1e",
+      "tipo": "acrilica"
+    },
+    {
+      "id": "piel-media-01",
+      "nombre": "Piel media",
+      "marca": "Taller Norte",
+      "color": "#c48a62",
+      "tipo": "acrilica"
+    }
+  ],
+  "proyecto_id": "proy-orco-01",
+  "nombre": "Orco de práctica",
+  "fotos": {
+    "frontal": "fotos/orco-frontal.jpg"
+  },
+  "esquema": {
+    "colores": [],
+    "pide_propuesta": true
+  },
+  "luz": {
+    "azimut": 0,
+    "elevacion": 30,
+    "temperatura": "calida"
+  },
+  "revision_de": "sol-guia-ejemplo",
+  "cambios": "La zona de piel debe cubrir también las orejas.",
+  "zonas_corregidas": [
+    {
+      "id": "zona-piel",
+      "nombre": "Piel y orejas",
+      "material": "piel",
+      "color": "#5a7a3a",
+      "formas": [
+        {
+          "vista": "frontal",
+          "tipo": "elipse",
+          "cx": 0.5,
+          "cy": 0.27,
+          "rx": 0.12,
+          "ry": 0.1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "proyecto.schema.json",
+  "title": "proyectos/<id>.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "nombre",
+    "creado",
+    "actualizado",
+    "fotos",
+    "pasos_hechos"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+    "id": { "$ref": "definiciones.json#/definitions/id" },
+    "nombre": { "type": "string", "minLength": 1 },
+    "creado": { "$ref": "definiciones.json#/definitions/fecha" },
+    "actualizado": { "$ref": "definiciones.json#/definitions/fecha" },
+    "fotos": { "$ref": "definiciones.json#/definitions/fotos_guia" },
+    "solicitud_actual": { "$ref": "definiciones.json#/definitions/id" },
+    "pasos_hechos": {
+      "type": "array",
+      "items": { "$ref": "definiciones.json#/definitions/id" }
+    },
+    "ajustes_zonas": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nombre": { "type": "string", "minLength": 1 },
+          "formas": {
+            "type": "array",
+            "items": { "$ref": "definiciones.json#/definitions/forma" }
+          }
+        }
+      },
+      "propertyNames": { "$ref": "definiciones.json#/definitions/id" }
+    },
+    "archivado": { "type": "boolean" }
+  }
+}

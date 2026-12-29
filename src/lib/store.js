@@ -1,5 +1,8 @@
 import {
   emptyInventario,
+  documentoInventario,
+  documentoProyecto,
+  documentoSolicitud,
   sanitizeInventario,
   sanitizeProyecto,
   sanitizeRespuesta,
@@ -40,6 +43,10 @@ import { nowIso } from './contract.js';
 const listeners = new Set();
 
 export const POLL_MS = 8000;
+
+export function pollMs() {
+  return window.__MINIATURAS_POLL_MS ?? POLL_MS;
+}
 export const WAIT_TOO_LONG_MS = 8 * 60 * 1000;
 
 export const state = {
@@ -174,7 +181,7 @@ export async function flushSync() {
       const written = await writeJsonWithRetry(
         state.token,
         'inventario.json',
-        (remote) => mergeInventario(state.inventario, remote, { deletedIds: state.deletedPaintIds }),
+        (remote) => documentoInventario(mergeInventario(state.inventario, remote, { deletedIds: state.deletedPaintIds })),
         { message: 'Actualiza inventario' },
       );
       state.inventario = sanitizeInventario(written.json);
@@ -187,7 +194,7 @@ export async function flushSync() {
       const written = await writeJsonWithRetry(
         state.token,
         `proyectos/${id}.json`,
-        (remote) => mergeProyecto(local, remote),
+        (remote) => documentoProyecto(mergeProyecto(local, remote)),
         { message: `Actualiza proyecto ${id}` },
       );
       state.proyectos[id] = sanitizeProyecto(written.json);
@@ -258,15 +265,20 @@ async function pollOnce() {
     return;
   }
   if (!state.token) return;
+  let changed = false;
   for (const sol of pendingSolicitudes()) {
     try {
       const got = await getJsonFile(state.token, `respuestas/${sol.id}.json`);
       const clean = sanitizeRespuesta(got?.json);
-      if (clean) state.respuestas[clean.solicitud_id] = clean;
+      if (clean) {
+        state.respuestas[clean.solicitud_id] = clean;
+        changed = true;
+      }
     } catch (err) {
       state.syncError = err.message;
     }
   }
+  if (!changed) return;
   await persistLocal();
   emit();
 }
@@ -281,7 +293,7 @@ export function startPolling() {
       return;
     }
     pollOnce();
-  }, POLL_MS);
+  }, pollMs());
 }
 
 export function stopPolling() {
@@ -322,7 +334,7 @@ export async function uploadFotoThen(path, blob) {
 }
 
 export async function uploadSolicitud(solicitud) {
-  const clean = sanitizeSolicitud(solicitud);
+  const clean = documentoSolicitud(solicitud);
   if (!clean) throw new Error('La solicitud no cumple el contrato.');
   state.solicitudes[clean.id] = clean;
   await persistLocal();

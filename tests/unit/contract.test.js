@@ -107,7 +107,7 @@ test('la solicitud de guía conserva notas, luz y revisión', () => {
     inventario: [{ id: 'pintura-ok', nombre: 'Verde', color: '#2f5d50', tipo: 'acrilica' }],
     proyecto_id: 'proy-1',
     nombre: 'Guerrero',
-    fotos: { frontal: 'fotos/a.jpg' },
+    fotos: { frontal: 'fotos/foto-a.jpg' },
     esquema: { colores: [], pide_propuesta: true },
     luz: { azimut: 45, elevacion: 45, atajo: 'tres_cuartos', temperatura: 'neutra' },
     notas: 'Pieza de vitrina, bosque húmedo.',
@@ -166,7 +166,7 @@ test('fusiona inventario y une pasos hechos', () => {
       nombre: 'A',
       creado: '2026-01-01T00:00:00.000Z',
       actualizado: '2026-02-01T00:00:00.000Z',
-      fotos: { frontal: 'fotos/a.jpg' },
+      fotos: { frontal: 'fotos/foto-a.jpg' },
       pasos_hechos: ['paso-1'],
     },
     {
@@ -175,7 +175,7 @@ test('fusiona inventario y une pasos hechos', () => {
       nombre: 'A',
       creado: '2026-01-01T00:00:00.000Z',
       actualizado: '2026-01-15T00:00:00.000Z',
-      fotos: { frontal: 'fotos/a.jpg' },
+      fotos: { frontal: 'fotos/foto-a.jpg' },
       pasos_hechos: ['paso-2'],
     },
   );

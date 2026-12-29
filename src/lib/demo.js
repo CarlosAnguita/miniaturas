@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION, nowIso } from './contract.js';
-import { makePlaceholderJpeg } from './photos.js';
+import { makeFigureJpeg, makePlaceholderJpeg } from './photos.js';
 
 export const DEMO_PINTURAS = [
   { id: 'demo-imp-negra', nombre: 'Negro imprimación', marca: 'Ejemplo', color: '#1a1a1a', tipo: 'imprimacion' },
@@ -76,7 +76,7 @@ export function demoGuiaRespuesta(solicitudId) {
     },
     foco: {
       vista: 'frontal',
-      punto: [0.5, 0.3],
+      punto: [0.5, 0.26],
       explicacion: 'La cara y el casco son lo primero que se mira.',
     },
     zonas: [
@@ -85,40 +85,40 @@ export function demoGuiaRespuesta(solicitudId) {
         nombre: 'Capa',
         material: 'tela',
         color: '#2f5d50',
-        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.58, rx: 0.16, ry: 0.22 }],
+        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.52, rx: 0.16, ry: 0.22 }],
       },
       {
         id: 'zona-escudo',
         nombre: 'Escudo',
         material: 'armadura',
         color: '#8c302a',
-        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.3, cy: 0.55, rx: 0.09, ry: 0.14 }],
+        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.30, cy: 0.50, rx: 0.09, ry: 0.13 }],
       },
       {
         id: 'zona-cara',
         nombre: 'Cara',
         material: 'piel',
         color: '#c49a7a',
-        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.33, rx: 0.1, ry: 0.1 }],
+        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.26, rx: 0.1, ry: 0.09 }],
       },
       {
         id: 'zona-arma',
         nombre: 'Arma',
         material: 'metal',
         color: '#9aa0a8',
-        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.66, cy: 0.52, rx: 0.05, ry: 0.2 }],
+        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.70, cy: 0.48, rx: 0.045, ry: 0.2 }],
       },
       {
         id: 'zona-peana',
         nombre: 'Peana',
         material: 'peana',
-        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.85, rx: 0.26, ry: 0.05 }],
+        formas: [{ vista: 'frontal', tipo: 'elipse', cx: 0.5, cy: 0.86, rx: 0.24, ry: 0.045 }],
       },
     ],
     mapa_luz: {
       nota: 'Luces a la derecha y arriba; sombras a la izquierda y bajo los volúmenes. Es un mapa aproximado.',
-      luces: [{ vista: 'frontal', tipo: 'elipse', cx: 0.62, cy: 0.4, rx: 0.12, ry: 0.16 }],
-      sombras: [{ vista: 'frontal', tipo: 'elipse', cx: 0.38, cy: 0.62, rx: 0.12, ry: 0.16 }],
+      luces: [{ vista: 'frontal', tipo: 'elipse', cx: 0.58, cy: 0.34, rx: 0.08, ry: 0.1 }],
+      sombras: [{ vista: 'frontal', tipo: 'elipse', cx: 0.40, cy: 0.58, rx: 0.09, ry: 0.12 }],
     },
     avisos: [
       {
@@ -252,8 +252,8 @@ export function demoGuiaRespuesta(solicitudId) {
 }
 
 export async function seedDemoPhotos(saveFoto) {
-  const frontal = await makePlaceholderJpeg('Frontal de ejemplo', ['#5c4a3a', '#2f5d50']);
-  const trasera = await makePlaceholderJpeg('Trasera de ejemplo', ['#5c4a3a', '#265246']);
+  const frontal = await makeFigureJpeg('Frontal de ejemplo', { back: false });
+  const trasera = await makeFigureJpeg('Trasera de ejemplo', { back: true });
   const botes = await makePlaceholderJpeg('Botes de ejemplo', ['#8c302a', '#c4a15a']);
   await saveFoto('fotos/demo-frontal.jpg', frontal);
   await saveFoto('fotos/demo-trasera.jpg', trasera);
@@ -294,7 +294,7 @@ export function demoSolicitudGuia() {
       pide_propuesta: false,
     },
     luz: { azimut: 45, elevacion: 45, atajo: 'tres_cuartos', temperatura: 'neutra' },
-    foco: { vista: 'frontal', punto: [0.5, 0.3] },
+    foco: { vista: 'frontal', punto: [0.5, 0.26] },
     notas: 'Pieza de vitrina. Ambientación de bosque húmedo, luz de tarde.',
   };
 }

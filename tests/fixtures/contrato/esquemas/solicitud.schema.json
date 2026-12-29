@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "solicitud.schema.json",
+  "title": "solicitudes/<id>.json",
+  "oneOf": [
+    { "$ref": "#/definitions/solicitud_pinturas" },
+    { "$ref": "#/definitions/solicitud_guia" }
+  ],
+  "definitions": {
+    "solicitud_pinturas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "id", "tipo", "creada", "inventario", "fotos"],
+      "properties": {
+        "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+        "id": { "$ref": "definiciones.json#/definitions/id" },
+        "tipo": { "type": "string", "const": "pinturas" },
+        "creada": { "$ref": "definiciones.json#/definitions/fecha" },
+        "inventario": {
+          "type": "array",
+          "items": { "$ref": "definiciones.json#/definitions/pintura" }
+        },
+        "fotos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "$ref": "definiciones.json#/definitions/ruta_foto" }
+        },
+        "notas": { "type": "string" }
+      }
+    },
+    "solicitud_guia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "id",
+        "tipo",
+        "creada",
+        "inventario",
+        "proyecto_id",
+        "nombre",
+        "fotos",
+        "esquema",
+        "luz"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+        "id": { "$ref": "definiciones.json#/definitions/id" },
+        "tipo": { "type": "string", "const": "guia" },
+        "creada": { "$ref": "definiciones.json#/definitions/fecha" },
+        "inventario": {
+          "type": "array",
+          "items": { "$ref": "definiciones.json#/definitions/pintura" }
+        },
+        "proyecto_id": { "$ref": "definiciones.json#/definitions/id" },
+        "nombre": { "type": "string", "minLength": 1 },
+        "fotos": { "$ref": "definiciones.json#/definitions/fotos_guia" },
+        "esquema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["colores", "pide_propuesta"],
+          "properties": {
+            "descripcion": { "type": "string" },
+            "colores": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["rol", "color"],
+                "properties": {
+                  "rol": { "$ref": "definiciones.json#/definitions/rol_color" },
+                  "color": { "$ref": "definiciones.json#/definitions/color" },
+                  "donde": { "type": "string" }
+                }
+              }
+            },
+            "pide_propuesta": { "type": "boolean" }
+          }
+        },
+        "luz": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["azimut", "elevacion", "temperatura"],
+          "properties": {
+            "azimut": { "type": "integer", "minimum": 0, "maximum": 359 },
+            "elevacion": { "type": "number", "minimum": 0, "maximum": 90 },
+            "atajo": {
+              "type": "string",
+              "enum": ["cenital", "tres_cuartos", "lateral"]
+            },
+            "temperatura": {
+              "type": "string",
+              "enum": ["calida", "neutra", "fria"]
+            }
+          }
+        },
+        "foco": { "$ref": "definiciones.json#/definitions/foco_solicitud" },
+        "marcas": {
+          "type": "array",
+          "items": { "$ref": "definiciones.json#/definitions/marca" }
+        },
+        "notas": { "type": "string" },
+        "revision_de": { "$ref": "definiciones.json#/definitions/id" },
+        "cambios": { "type": "string" },
+        "zonas_corregidas": {
+          "type": "array",
+          "items": { "$ref": "definiciones.json#/definitions/zona" }
+        }
+      }
+    }
+  }
+}

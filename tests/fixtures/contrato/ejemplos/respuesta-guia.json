@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "solicitud_id": "sol-guia-ejemplo",
+  "tipo": "guia",
+  "creada": "2026-03-12T11:40:00+01:00",
+  "estado": "ok",
+  "resumen": "Armadura roja, piel verdosa mezclada y filos en plata. El foco está en la cara.",
+  "esquema": {
+    "explicacion": "El rojo de la armadura manda; la piel se apaga hacia un verde oliva y el metal marca los bordes.",
+    "colores": [
+      { "rol": "dominante", "color": "#8b1e1e", "nombre": "Rojo forja", "donde": "armadura" },
+      { "rol": "secundario", "color": "#5a7a3a", "nombre": "Verde oliva mezclado", "donde": "piel" },
+      { "rol": "acento", "color": "#b0b4b8", "nombre": "Plata vieja", "donde": "filos" }
+    ]
+  },
+  "foco": {
+    "vista": "frontal",
+    "punto": [0.52, 0.28],
+    "explicacion": "La cara concentra la mirada; ahí van las luces más claras de la piel."
+  },
+  "zonas": [
+    {
+      "id": "zona-armadura",
+      "nombre": "Armadura",
+      "material": "armadura",
+      "color": "#8b1e1e",
+      "formas": [
+        {
+          "vista": "frontal",
+          "tipo": "poligono",
+          "puntos": [[0.34, 0.42], [0.66, 0.42], [0.7, 0.78], [0.3, 0.78]]
+        },
+        {
+          "vista": "trasera",
+          "tipo": "poligono",
+          "puntos": [[0.32, 0.4], [0.68, 0.4], [0.7, 0.76], [0.3, 0.76]]
+        }
+      ]
+    },
+    {
+      "id": "zona-piel",
+      "nombre": "Piel",
+      "material": "piel",
+      "color": "#5a7a3a",
+      "formas": [
+        {
+          "vista": "frontal",
+          "tipo": "elipse",
+          "cx": 0.5,
+          "cy": 0.27,
+          "rx": 0.11,
+          "ry": 0.09
+        }
+      ]
+    },
+    {
+      "id": "zona-peana",
+      "nombre": "Peana",
+      "material": "peana",
+      "formas": [
+        {
+          "vista": "frontal",
+          "tipo": "elipse",
+          "cx": 0.5,
+          "cy": 0.9,
+          "rx": 0.22,
+          "ry": 0.06
+        }
+      ]
+    }
+  ],
+  "mapa_luz": {
+    "nota": "Luz de tres cuartos desde la izquierda de la foto frontal, un poco alta.",
+    "luces": [
+      {
+        "vista": "frontal",
+        "tipo": "elipse",
+        "cx": 0.42,
+        "cy": 0.24,
+        "rx": 0.06,
+        "ry": 0.05
+      }
+    ],
+    "sombras": [
+      {
+        "vista": "frontal",
+        "tipo": "elipse",
+        "cx": 0.6,
+        "cy": 0.34,
+        "rx": 0.07,
+        "ry": 0.08
+      },
+      {
+        "vista": "trasera",
+        "tipo": "poligono",
+        "puntos": [[0.55, 0.45], [0.72, 0.48], [0.7, 0.74], [0.54, 0.7]]
+      }
+    ]
+  },
+  "avisos": [
+    {
+      "falta": "Pintura verde para la piel",
+      "alternativa": "Mezcla piel media con una pizca de sombra parda y trabaja el verde con veladuras muy diluidas de lavado; el resultado será más terroso."
+    }
+  ],
+  "pasos": [
+    {
+      "id": "paso-imprimacion",
+      "fase": "imprimacion",
+      "titulo": "Imprimar en negro",
+      "zonas": [],
+      "pinturas": [
+        {
+          "partes": [{ "pintura_id": "neg-imprim-01", "proporcion": 1 }]
+        }
+      ],
+      "donde": "Toda la miniatura, incluida la peana.",
+      "como": "Capa fina y uniforme, sin charcos en los recovecos.",
+      "para_que": "Unificar el plástico y dejar una base oscura para las sombras.",
+      "error_tipico": "Cargar demasiado y tapar detalles.",
+      "arreglo": "Si se empasta, deja secar y lija con suavidad las zonas lisas.",
+      "cuando_parar": "Cuando no se vea el plástico y los recovecos sigan abiertos."
+    },
+    {
+      "id": "paso-piel-base",
+      "fase": "base",
+      "titulo": "Base de piel",
+      "zonas": ["zona-piel"],
+      "pinturas": [
+        {
+          "partes": [
+            { "pintura_id": "piel-media-01", "proporcion": 2 },
+            { "pintura_id": "lavado-sombra-01", "proporcion": 1 }
+          ],
+          "resultado": "#8a6a45",
+          "nota": "Mezcla terrosa mientras no haya verde."
+        }
+      ],
+      "donde": "Cara, orejas, brazos y manos.",
+      "como": "Dos capas diluidas, respetando las sombras del negro.",
+      "para_que": "Cubrir el negro sin perder el volumen.",
+      "error_tipico": "Dejar el negro asomando en las zonas de luz.",
+      "arreglo": "Añade una tercera capa fina solo donde falte cobertura.",
+      "cuando_parar": "Cuando el tono sea uniforme y aún se lean las sombras."
+    },
+    {
+      "id": "paso-verde-falta",
+      "fase": "tono_medio",
+      "titulo": "Veladura verde de piel",
+      "zonas": ["zona-piel"],
+      "resaltar": "luces",
+      "pinturas": [
+        {
+          "partes": [],
+          "resultado": "#5a7a3a",
+          "nota": "Hace falta un verde oliva mate para la piel; no está en el inventario."
+        }
+      ],
+      "donde": "Luces de la cara y los nudillos.",
+      "como": "Cuando exista el verde, veladuras muy diluidas sobre la base seca.",
+      "para_que": "Acercar la piel al esquema pedido.",
+      "error_tipico": "Aplicar el verde opaco y perder la base.",
+      "arreglo": "Si cubre de más, recupera la base con la mezcla de piel.",
+      "cuando_parar": "Cuando las luces se lean verdosas y las sombras sigan pardas."
+    },
+    {
+      "id": "paso-armadura",
+      "fase": "base",
+      "titulo": "Base de armadura",
+      "zonas": ["zona-armadura"],
+      "pinturas": [
+        {
+          "partes": [{ "pintura_id": "rojo-base-01", "proporcion": 1 }]
+        }
+      ],
+      "donde": "Peto, hombreras y grebas.",
+      "como": "Capas finas hasta un rojo sólido, sin tapar las juntas.",
+      "para_que": "Separar la armadura de la piel.",
+      "error_tipico": "Pintar por encima de las correas.",
+      "arreglo": "Repasa las correas con la mezcla de piel.",
+      "cuando_parar": "Cuando el rojo sea opaco y las juntas sigan oscuras."
+    },
+    {
+      "id": "paso-filos",
+      "fase": "luces",
+      "titulo": "Filos metálicos",
+      "zonas": ["zona-armadura"],
+      "resaltar": "luces",
+      "pinturas": [
+        {
+          "partes": [{ "pintura_id": "plata-01", "proporcion": 1 }]
+        }
+      ],
+      "donde": "Bordes del peto y filos de las hombreras.",
+      "como": "Pincel casi seco, un trazo por arista.",
+      "para_que": "Marcar el metal y el volumen de la armadura.",
+      "error_tipico": "Trazos gruesos que parecen pintura gris.",
+      "arreglo": "Cubre el exceso con rojo forja y repite el filo más fino.",
+      "cuando_parar": "Cuando cada arista tenga una línea continua y estrecha."
+    }
+  ]
+}

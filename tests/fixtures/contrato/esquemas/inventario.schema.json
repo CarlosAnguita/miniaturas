@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "inventario.schema.json",
+  "title": "inventario.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "actualizado", "pinturas"],
+  "properties": {
+    "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+    "actualizado": { "$ref": "definiciones.json#/definitions/fecha" },
+    "pinturas": {
+      "type": "array",
+      "items": { "$ref": "definiciones.json#/definitions/pintura" }
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "solicitud_id": "sol-guia-revision",
+  "tipo": "guia",
+  "creada": "2026-03-13T09:20:00+01:00",
+  "estado": "ok",
+  "resumen": "Se amplía la zona de piel a las orejas y se propone un esquema rojo y oliva.",
+  "esquema": {
+    "explicacion": "Sin colores de partida, se propone armadura roja y piel oliva con acento metálico.",
+    "colores": [
+      { "rol": "dominante", "color": "#8b1e1e", "nombre": "Rojo forja", "donde": "armadura" },
+      { "rol": "secundario", "color": "#6b7f45", "nombre": "Oliva", "donde": "piel y orejas" }
+    ]
+  },
+  "zonas": [
+    {
+      "id": "zona-piel",
+      "nombre": "Piel y orejas",
+      "material": "piel",
+      "color": "#6b7f45",
+      "formas": [
+        {
+          "vista": "frontal",
+          "tipo": "elipse",
+          "cx": 0.5,
+          "cy": 0.27,
+          "rx": 0.12,
+          "ry": 0.1
+        }
+      ]
+    }
+  ],
+  "mapa_luz": {
+    "nota": "Luz frontal algo alta y cálida.",
+    "luces": [
+      {
+        "vista": "frontal",
+        "tipo": "elipse",
+        "cx": 0.5,
+        "cy": 0.22,
+        "rx": 0.05,
+        "ry": 0.04
+      }
+    ],
+    "sombras": [
+      {
+        "vista": "frontal",
+        "tipo": "elipse",
+        "cx": 0.5,
+        "cy": 0.34,
+        "rx": 0.08,
+        "ry": 0.04
+      }
+    ]
+  },
+  "avisos": [],
+  "pasos": [
+    {
+      "id": "paso-piel-orejas",
+      "fase": "base",
+      "titulo": "Unificar piel y orejas",
+      "zonas": ["zona-piel"],
+      "pinturas": [
+        {
+          "partes": [{ "pintura_id": "piel-media-01", "proporcion": 1 }]
+        }
+      ],
+      "donde": "Cara y orejas, ahora en la misma zona.",
+      "como": "Capa fina que una ambos volúmenes.",
+      "para_que": "Corregir el corte anterior entre cara y orejas.",
+      "error_tipico": "Dejar las orejas con el color viejo.",
+      "arreglo": "Repasa las orejas con la misma mezcla.",
+      "cuando_parar": "Cuando cara y orejas compartan el mismo tono base."
+    }
+  ]
+}

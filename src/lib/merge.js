@@ -1,4 +1,4 @@
-import { nowIso, sanitizeInventario, sanitizeProyecto } from './contract.js';
+import { documentoInventario, documentoProyecto, nowIso, sanitizeInventario, sanitizeProyecto } from './contract.js';
 
 function byTime(a, b) {
   return String(a || '').localeCompare(String(b || ''));
@@ -26,11 +26,11 @@ export function mergeInventario(local, remote, { deletedIds = [] } = {}) {
     }
   }
   const actualizado = byTime(loc.actualizado, rem.actualizado) >= 0 ? loc.actualizado : rem.actualizado;
-  return {
+  return documentoInventario({
     schema_version: 1,
     actualizado: actualizado || nowIso(),
     pinturas: [...map.values()],
-  };
+  });
 }
 
 export function mergeProyecto(local, remote) {
@@ -51,11 +51,9 @@ export function mergeProyecto(local, remote) {
   if (older.ajustes_zonas || newer.ajustes_zonas) {
     merged.ajustes_zonas = { ...(older.ajustes_zonas || {}), ...(newer.ajustes_zonas || {}) };
   }
-  if (newer.archivado || older.archivado) {
-    if (newer.archivado) merged.archivado = true;
-    else delete merged.archivado;
-  }
-  return merged;
+  if (typeof newer.archivado === 'boolean') merged.archivado = newer.archivado;
+  else if (typeof older.archivado === 'boolean') merged.archivado = older.archivado;
+  return documentoProyecto(merged) || merged;
 }
 
 export function mergeJsonByActualizado(local, remote) {

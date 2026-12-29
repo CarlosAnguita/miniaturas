@@ -174,7 +174,7 @@ export async function listDir(token, path) {
   const data = await getContents(token, path);
   if (!data) return [];
   if (!Array.isArray(data)) return [];
-  return data;
+  return data.filter((item) => item && item.name !== '.gitkeep');
 }
 
 export async function putFile(token, path, { contentBase64, sha, message }) {

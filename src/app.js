@@ -22,6 +22,7 @@ import {
   fotoUrl,
   hasPending,
   isWaitTooLong,
+  waitTooLongMs,
   pendingSolicitudes,
   saveInventarioLocal,
   saveProyectoLocal,
@@ -51,6 +52,7 @@ const ui = {
   editingPaint: null,
   zoneEdit: null,
   revisionText: '',
+  waitTimer: null,
 };
 
 function parseRoute() {
@@ -139,12 +141,20 @@ function banners() {
 
 function navBar() {
   if (!state.token && !state.demo) return null;
+  const name = ui.route.name;
+  const item = (label, path, active) => h('button', {
+    class: `nav-btn${active ? ' active' : ''}`,
+    type: 'button',
+    text: label,
+    'aria-current': active ? 'page' : null,
+    onClick: () => go(path),
+  });
   return h(
     'nav',
     { class: 'nav' },
-    h('button', { class: 'nav-btn', type: 'button', text: 'Inicio', onClick: () => go('/') }),
-    h('button', { class: 'nav-btn', type: 'button', text: 'Inventario', onClick: () => go('/inventario') }),
-    h('button', { class: 'nav-btn primary', type: 'button', text: 'Nuevo proyecto', onClick: () => go('/nuevo') }),
+    item('Inicio', '/', name === 'inicio' || name === ''),
+    item('Inventario', '/inventario', name === 'inventario' || name === 'revision'),
+    item('Nuevo proyecto', '/nuevo', name === 'nuevo'),
   );
 }
 
@@ -265,10 +275,6 @@ async function renderHome(root) {
       { class: 'card' },
       h('h1', { text: 'Tus proyectos' }),
       list,
-      h('div', { class: 'btn-row' },
-        h('button', { class: 'btn primary', type: 'button', text: 'Nuevo proyecto', onClick: () => go('/nuevo') }),
-        h('button', { class: 'btn', type: 'button', text: 'Inventario', onClick: () => go('/inventario') }),
-      ),
     ),
   );
 
@@ -545,6 +551,10 @@ async function renderEspera(root, id) {
           onClick: () => reenviar(sol),
         }),
       );
+    } else {
+      const falta = Math.max(200, waitTooLongMs() - (Date.now() - Date.parse(sol.creada)));
+      clearTimeout(ui.waitTimer);
+      ui.waitTimer = setTimeout(() => render(), falta);
     }
     root.append(card);
     return;
@@ -602,19 +612,30 @@ function renderRevision(root, id) {
       })),
     };
   }
+  const orden = { baja: 0, media: 1, alta: 2 };
+  ui.review.items.sort((a, b) => (orden[a.confianza] ?? 9) - (orden[b.confianza] ?? 9));
   const box = h('section', { class: 'card stack', dataset: { testid: 'revision-pinturas' } },
     h('h1', { text: 'Revisa la clasificación' }),
-    h('p', { text: 'Confirma, corrige o descarta cada pintura antes de guardarla en el inventario.' }),
+    h('p', { text: 'Las dudosas van primero. Toca una fila para corregirla, e indica si se incluye o se descarta.' }),
   );
   for (const item of ui.review.items) {
     const dup = possibleDuplicate(item, state.inventario.pinturas);
     const card = h('div', {
-      class: `card paint-card ${item.confianza} ${dup ? 'dup' : ''}`,
+      class: `review-card ${item.confianza} ${dup ? 'dup' : ''}`,
       dataset: { testid: `rev-${item.key}` },
     });
     card.append(
-      h('div', { class: 'row' },
+      h('button', {
+        class: 'review-row',
+        type: 'button',
+        dataset: { testid: `rev-toggle-${item.key}` },
+        onClick: () => { item.open = !item.open; render(); },
+      },
         h('div', { class: 'swatch', style: { background: item.color } }),
+        h('div', { class: 'stack' },
+          h('strong', { text: item.nombre || 'Sin nombre' }),
+          h('span', { class: 'muted', text: ETIQUETAS_TIPO[item.tipo] || item.tipo }),
+        ),
         h('span', {
           class: `badge ${item.confianza === 'alta' ? 'ok' : item.confianza === 'media' ? 'warn' : 'bad'}`,
           text: `Confianza ${item.confianza}`,
@@ -622,25 +643,32 @@ function renderRevision(root, id) {
       ),
     );
     if (item.confianza !== 'alta') {
-      card.append(h('p', { text: item.duda || 'Pincelín no está seguro de esta pintura. Revísala con calma.' }));
+      card.append(h('p', { class: 'help', text: item.duda || 'Pincelín no está seguro de esta pintura. Revísala con calma.' }));
     }
     if (dup) {
       card.append(h('p', { class: 'banner error', text: `Posible duplicado de «${dup.nombre}».` }));
     }
     card.append(
-      field('Nombre', item.nombre, (v) => { item.nombre = v; }),
-      field('Marca', item.marca, (v) => { item.marca = v; }),
-      h('label', { class: 'field' }, 'Color', h('input', { type: 'color', value: item.color, onInput: (e) => { item.color = e.target.value; } })),
-      h('label', { class: 'field' }, 'Tipo', tipoSelect(item.tipo, (v) => { item.tipo = v; })),
       h('div', { class: 'btn-row' },
         h('button', {
-          class: item.keep ? 'btn primary' : 'btn',
+          class: item.keep ? 'btn primary keep-toggle' : 'btn keep-toggle',
           type: 'button',
-          text: item.keep ? 'Se guardará' : 'Descartada',
+          dataset: { testid: `rev-keep-${item.key}` },
+          text: item.keep ? 'Incluida' : 'Descartada',
           onClick: () => { item.keep = !item.keep; render(); },
         }),
       ),
     );
+    if (item.open) {
+      card.append(
+        h('div', { class: 'review-edit' },
+          field('Nombre', item.nombre, (v) => { item.nombre = v; }),
+          field('Marca', item.marca, (v) => { item.marca = v; }),
+          h('label', { class: 'field' }, 'Color', h('input', { type: 'color', value: item.color, onInput: (e) => { item.color = e.target.value; } })),
+          h('label', { class: 'field' }, 'Tipo', tipoSelect(item.tipo, (v) => { item.tipo = v; })),
+        ),
+      );
+    }
     box.append(card);
   }
   box.append(
@@ -684,17 +712,42 @@ function emptyProjectDraft() {
     marcas: [],
     notas: '',
     luz: { azimut: 45, elevacion: 45, atajo: 'tres_cuartos', temperatura: 'neutra' },
+    step: 1,
     vista: 'frontal',
     marcaTexto: '',
     colorDraft: { rol: 'dominante', color: '#2f5d50', donde: '', from: 'selector' },
   };
 }
 
+function persistDraft() {
+  if (!ui.draft || ui.draft.kind !== 'proyecto') return;
+  const { frontal, trasera, frontalUrl, traseraUrl, ...rest } = ui.draft;
+  try { sessionStorage.setItem('miniaturas.draft', JSON.stringify(rest)); } catch { /* ignore */ }
+}
+
+function restoreDraftText() {
+  if (ui.draft?.kind === 'proyecto') return;
+  try {
+    const raw = sessionStorage.getItem('miniaturas.draft');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    ui.draft = { ...emptyProjectDraft(), ...saved, frontal: ui.draft?.frontal || null, trasera: ui.draft?.trasera || null, frontalUrl: ui.draft?.frontalUrl, traseraUrl: ui.draft?.traseraUrl };
+  } catch { /* ignore */ }
+}
+
 async function renderNuevo(root) {
+  restoreDraftText();
   if (!ui.draft || ui.draft.kind !== 'proyecto') ui.draft = emptyProjectDraft();
   const d = ui.draft;
-  if (d.frontalUrl) await Promise.resolve();
-  root.append(header('Nuevo proyecto', 'Foto, esquema y luz'), ...banners());
+  if (!d.step) d.step = 1;
+  persistDraft();
+  root.append(header('Nuevo proyecto', `Paso ${d.step} de 4`), ...banners());
+  root.append(h('div', { class: 'stepper', dataset: { testid: 'proyecto-pasos' } },
+    h('span', { class: d.step === 1 ? 'on' : '', text: 'Fotos' }),
+    h('span', { class: d.step === 2 ? 'on' : '', text: 'Esquema' }),
+    h('span', { class: d.step === 3 ? 'on' : '', text: 'Luz' }),
+    h('span', { class: d.step === 4 ? 'on' : '', text: 'Notas' }),
+  ));
 
   const fotos = h('section', { class: 'card stack' },
     h('h1', { text: '1. Nombre y fotos' }),
@@ -806,15 +859,29 @@ async function renderNuevo(root) {
     )),
   );
 
-  root.append(fotos, esquema, renderLuzCard(d), notasGuiaCard(d), h('section', { class: 'card stack' },
-    h('button', {
-      class: 'btn primary block',
-      type: 'button',
-      dataset: { testid: 'enviar-guia' },
-      disabled: !d.nombre.trim() || !d.frontal,
-      text: 'Enviar a Pincelín',
-      onClick: () => enviarGuia(),
-    }),
+  if (d.step === 1) root.append(fotos);
+  if (d.step === 2) root.append(esquema);
+  if (d.step === 3) root.append(renderLuzCard(d));
+  if (d.step === 4) root.append(notasGuiaCard(d));
+  root.append(h('section', { class: 'card stack' },
+    h('div', { class: 'btn-row' },
+      d.step > 1 ? h('button', { class: 'btn', type: 'button', dataset: { testid: 'paso-proyecto-atras' }, text: 'Atrás', onClick: () => { d.step -= 1; persistDraft(); render(); } }) : null,
+      d.step < 4 ? h('button', {
+        class: 'btn primary',
+        type: 'button',
+        dataset: { testid: 'paso-proyecto-siguiente' },
+        disabled: d.step === 1 && (!d.nombre.trim() || !d.frontal),
+        text: 'Continuar',
+        onClick: () => { d.step += 1; persistDraft(); render(); },
+      }) : h('button', {
+        class: 'btn primary',
+        type: 'button',
+        dataset: { testid: 'enviar-guia' },
+        disabled: !d.nombre.trim() || !d.frontal,
+        text: 'Enviar a Pincelín',
+        onClick: () => enviarGuia(),
+      }),
+    ),
   ));
 }
 
@@ -856,33 +923,39 @@ function renderLuzCard(d) {
   const card = h('section', { class: 'card stack', dataset: { testid: 'luz-card' } },
     h('h1', { text: '3. Luz' }),
     h('p', { text: 'Elige de dónde viene la luz. La previsualización es aproximada y sirve para orientar luces y sombras.' }),
-    h('div', { class: 'btn-row' },
-      h('button', { class: 'btn', type: 'button', dataset: { testid: 'atajo-cenital' }, text: 'Cenital', onClick: () => { Object.assign(d.luz, ATAJOS.cenital); render(); } }),
-      h('button', { class: 'btn', type: 'button', dataset: { testid: 'atajo-tres' }, text: 'Tres cuartos', onClick: () => { Object.assign(d.luz, ATAJOS.tres_cuartos); render(); } }),
-      h('button', { class: 'btn', type: 'button', dataset: { testid: 'atajo-lateral' }, text: 'Lateral', onClick: () => { Object.assign(d.luz, ATAJOS.lateral); render(); } }),
+    h('div', { class: 'luz-layout' },
+      h('div', { class: 'stack' },
+        viewToggle(vista, Boolean(d.traseraUrl), (v) => { d.vista = v; render(); }),
+        url ? photoStage({ url, vista, luz: d.luz, foco: d.foco, marcas: d.marcas, mode: 'luz' }) : h('p', { class: 'muted', text: 'Añade la foto frontal para ver la luz.' }),
+        h('p', { class: 'banner', dataset: { testid: 'luz-aprox' }, text: 'Previsualización aproximada. El punto dorado marca de dónde viene la luz.' }),
+      ),
+      h('div', { class: 'luz-controls' },
+        h('div', { class: 'btn-row' },
+          h('button', { class: d.luz.atajo === 'cenital' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-cenital' }, text: 'Cenital', onClick: () => { Object.assign(d.luz, ATAJOS.cenital); persistDraft(); render(); } }),
+          h('button', { class: d.luz.atajo === 'tres_cuartos' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-tres' }, text: 'Tres cuartos', onClick: () => { Object.assign(d.luz, ATAJOS.tres_cuartos); persistDraft(); render(); } }),
+          h('button', { class: d.luz.atajo === 'lateral' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-lateral' }, text: 'Lateral', onClick: () => { Object.assign(d.luz, ATAJOS.lateral); persistDraft(); render(); } }),
+        ),
+        h('p', { class: 'help', text: 'Toca una dirección. En la foto trasera, izquierda y derecha se invierten.' }),
+        h('div', { class: 'light-ring' },
+          dirBtn('Arriba izq.', 315, d), dirBtn('Arriba', 0, d), dirBtn('Arriba der.', 45, d),
+          dirBtn('Izquierda', 270, d), h('div'), dirBtn('Derecha', 90, d),
+          dirBtn('Abajo izq.', 225, d), dirBtn('Detrás', 180, d), dirBtn('Abajo der.', 135, d),
+        ),
+        h('label', { class: 'field' }, `Elevación: ${d.luz.elevacion}°`, h('input', {
+          type: 'range', min: '0', max: '90', value: String(d.luz.elevacion),
+          onInput: (e) => { d.luz.elevacion = Number(e.target.value); delete d.luz.atajo; persistDraft(); render(); },
+        })),
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn', type: 'button', text: 'Menos elevación', onClick: () => { d.luz.elevacion = Math.max(0, d.luz.elevacion - 10); delete d.luz.atajo; persistDraft(); render(); } }),
+          h('button', { class: 'btn', type: 'button', text: 'Más elevación', onClick: () => { d.luz.elevacion = Math.min(90, d.luz.elevacion + 10); delete d.luz.atajo; persistDraft(); render(); } }),
+        ),
+        h('div', { class: 'btn-row' },
+          tempBtn('Cálida', 'calida', d),
+          tempBtn('Neutra', 'neutra', d),
+          tempBtn('Fría', 'fria', d),
+        ),
+      ),
     ),
-    viewToggle(vista, Boolean(d.traseraUrl), (v) => { d.vista = v; render(); }),
-    url ? photoStage({ url, vista, luz: d.luz, foco: d.foco, marcas: d.marcas }) : h('p', { class: 'muted', text: 'Añade la foto frontal para ver la luz.' }),
-    h('p', { class: 'help', text: 'Toca alrededor de la figura para indicar la dirección. En la foto trasera, izquierda y derecha se invierten.' }),
-    h('div', { class: 'light-ring' },
-      dirBtn('Arriba izq.', 315, d), dirBtn('Arriba', 0, d), dirBtn('Arriba der.', 45, d),
-      dirBtn('Izquierda', 270, d), h('div'), dirBtn('Derecha', 90, d),
-      dirBtn('Abajo izq.', 225, d), dirBtn('Detrás', 180, d), dirBtn('Abajo der.', 135, d),
-    ),
-    h('label', { class: 'field' }, `Elevación: ${d.luz.elevacion}°`, h('input', {
-      type: 'range', min: '0', max: '90', value: String(d.luz.elevacion),
-      onInput: (e) => { d.luz.elevacion = Number(e.target.value); delete d.luz.atajo; render(); },
-    })),
-    h('div', { class: 'btn-row' },
-      h('button', { class: 'btn', type: 'button', text: 'Menos elevación', onClick: () => { d.luz.elevacion = Math.max(0, d.luz.elevacion - 10); delete d.luz.atajo; render(); } }),
-      h('button', { class: 'btn', type: 'button', text: 'Más elevación', onClick: () => { d.luz.elevacion = Math.min(90, d.luz.elevacion + 10); delete d.luz.atajo; render(); } }),
-    ),
-    h('div', { class: 'btn-row' },
-      tempBtn('Cálida', 'calida', d),
-      tempBtn('Neutra', 'neutra', d),
-      tempBtn('Fría', 'fria', d),
-    ),
-    h('p', { class: 'banner', dataset: { testid: 'luz-aprox' }, text: 'Previsualización aproximada de luces y sombras. No sustituye a la foto real.' }),
   );
   return card;
 }
@@ -965,6 +1038,7 @@ async function enviarGuia() {
     await uploadSolicitud(sol);
     ui.busy = '';
     ui.draft = null;
+    try { sessionStorage.removeItem('miniaturas.draft'); } catch { /* ignore */ }
     go(`/espera/${solId}`);
   } catch (err) {
     ui.busy = '';
@@ -1003,6 +1077,25 @@ async function renderResultado(root, id) {
   root.append(
     header(proyecto.nombre, 'Resultado de Pincelín'),
     ...banners(),
+    h('div', { class: 'split' },
+    h('section', { class: 'card stack' },
+      h('h2', { text: 'Fotos, zonas, foco y mapa de luz' }),
+      viewToggle(vistaReal, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
+      photoStage({
+        url,
+        vista: vistaReal,
+        zonas,
+        foco: guia.foco,
+        luces: guia.mapa_luz.luces,
+        sombras: guia.mapa_luz.sombras,
+        mode: 'result',
+        onTap: ui.zoneEdit ? (punto) => applyZoneTap(proyecto, guia, punto, vistaReal) : null,
+        editableHint: ui.zoneEdit ? 'Toca para colocar el punto o el centro seleccionado.' : '',
+      }),
+      h('p', { class: 'help', text: guia.mapa_luz.nota }),
+      guia.foco ? h('p', { text: guia.foco.explicacion }) : null,
+      h('button', { class: 'btn', type: 'button', text: 'Ampliar foto', onClick: () => { ui.zoom = true; render(); } }),
+    ),
     h('section', { class: 'card stack', dataset: { testid: 'resultado' } },
       h('h1', { text: 'Resumen' }),
       h('p', { text: guia.resumen }),
@@ -1018,28 +1111,13 @@ async function renderResultado(root, id) {
         h('p', { text: a.alternativa ? `Alternativa: ${a.alternativa}` : 'Sin alternativa indicada.' }),
       )),
     ),
-    h('section', { class: 'card stack' },
-      h('h2', { text: 'Fotos, zonas, foco y mapa de luz' }),
-      viewToggle(vistaReal, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
-      photoStage({
-        url,
-        vista: vistaReal,
-        zonas,
-        foco: guia.foco,
-        luces: guia.mapa_luz.luces,
-        sombras: guia.mapa_luz.sombras,
-        onTap: ui.zoneEdit ? (punto) => applyZoneTap(proyecto, guia, punto, vistaReal) : null,
-        editableHint: ui.zoneEdit ? 'Toca para colocar el punto o el centro seleccionado.' : '',
-      }),
-      h('p', { class: 'help', text: guia.mapa_luz.nota }),
-      guia.foco ? h('p', { text: guia.foco.explicacion }) : null,
-      h('button', { class: 'btn', type: 'button', text: 'Ampliar foto', onClick: () => { ui.zoom = true; render(); } }),
     ),
     renderZonasEditor(proyecto, guia, zonas),
     h('section', { class: 'card stack' },
       h('h2', { text: 'Pedir una revisión' }),
       h('label', { class: 'field' }, 'Qué quieres cambiar', h('textarea', {
         dataset: { testid: 'revision-texto' },
+        value: ui.revisionText,
         onInput: (e) => { ui.revisionText = e.target.value; },
       })),
       h('button', {
@@ -1088,12 +1166,14 @@ function renderZonasEditor(proyecto, guia, zonas) {
       h('label', { class: 'field' }, 'Nombre', h('input', {
         type: 'text',
         value: zona.nombre,
+        dataset: { testid: `zona-nombre-${zona.id}` },
         onChange: (e) => renameZona(proyecto, zona, e.target.value),
       })),
       h('p', { class: 'muted', text: ETIQUETAS_MATERIAL[zona.material] || zona.material }),
       h('button', {
         class: ui.zoneEdit?.zonaId === zona.id ? 'btn primary' : 'btn',
         type: 'button',
+        dataset: { testid: `zona-retocar-${zona.id}` },
         text: 'Retocar forma',
         onClick: () => {
           ui.zoneEdit = { zonaId: zona.id, mode: 'centro' };
@@ -1105,7 +1185,7 @@ function renderZonasEditor(proyecto, guia, zonas) {
       row.append(
         h('div', { class: 'btn-row' },
           h('button', { class: 'btn', type: 'button', text: 'Tocar para mover centro', onClick: () => { ui.zoneEdit.mode = 'centro'; } }),
-          h('button', { class: 'btn', type: 'button', text: 'Más ancha', onClick: () => nudgeZona(proyecto, zona, { rx: 0.02 }) }),
+          h('button', { class: 'btn', type: 'button', dataset: { testid: 'zona-mas-ancha' }, text: 'Más ancha', onClick: () => nudgeZona(proyecto, zona, { rx: 0.02 }) }),
           h('button', { class: 'btn', type: 'button', text: 'Más estrecha', onClick: () => nudgeZona(proyecto, zona, { rx: -0.02 }) }),
           h('button', { class: 'btn', type: 'button', text: 'Más alta', onClick: () => nudgeZona(proyecto, zona, { ry: 0.02 }) }),
           h('button', { class: 'btn', type: 'button', text: 'Más baja', onClick: () => nudgeZona(proyecto, zona, { ry: -0.02 }) }),
@@ -1206,49 +1286,55 @@ async function renderGuia(root, id) {
   root.append(
     header(proyecto.nombre, `Paso ${ui.guideIndex + 1} de ${pasos.length}`),
     ...banners(),
-    h('section', { class: 'card stack', dataset: { testid: 'guia-paso' } },
-      h('span', { class: 'badge', text: ETIQUETAS_FASE[paso.fase] || paso.fase }),
-      h('h1', { text: paso.titulo }),
-      viewToggle(vista, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
-      photoStage({
-        url,
-        vista,
-        zonas,
-        highlightZonas: paso.zonas,
-        dimOthers: true,
-        luces: paso.resaltar === 'luces' || !paso.resaltar ? guia.mapa_luz.luces : [],
-        sombras: paso.resaltar === 'sombras' || !paso.resaltar ? guia.mapa_luz.sombras : [],
-        resaltar: paso.resaltar || null,
-        foco: guia.foco,
-      }),
-      h('button', { class: 'btn', type: 'button', text: 'Ampliar foto', onClick: () => { ui.zoom = true; render(); } }),
-      h('h2', { text: 'Pinturas' }),
-      ...renderPasoPinturas(paso, state.solicitudes[proyecto.solicitud_actual]?.inventario || state.inventario.pinturas),
-      infoBlock('Dónde', paso.donde),
-      infoBlock('Cómo', paso.como),
-      infoBlock('Para qué', paso.para_que),
-      infoBlock('Error típico', paso.error_tipico),
-      infoBlock('Arreglo', paso.arreglo),
-      infoBlock('Cuándo parar', paso.cuando_parar),
-      h('p', { class: 'help', text: ui.wakeMsg }),
-      h('div', { class: 'guide-nav' },
+    h('section', { class: 'guia-shell', dataset: { testid: 'guia-paso' } },
+      h('div', { class: 'split' },
+        h('div', { class: 'card stack' },
+          viewToggle(vista, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
+          photoStage({
+            url,
+            vista,
+            zonas,
+            highlightZonas: paso.zonas,
+            luces: guia.mapa_luz.luces,
+            sombras: guia.mapa_luz.sombras,
+            resaltar: paso.resaltar || null,
+            foco: guia.foco,
+            mode: 'guide',
+          }),
+          h('button', { class: 'btn', type: 'button', text: 'Ampliar foto', onClick: () => { ui.zoom = true; render(); } }),
+        ),
+        h('div', { class: 'card stack' },
+          h('span', { class: 'badge', text: ETIQUETAS_FASE[paso.fase] || paso.fase }),
+          h('h1', { text: paso.titulo }),
+          h('h2', { text: 'Pinturas' }),
+          ...renderPasoPinturas(paso, state.solicitudes[proyecto.solicitud_actual]?.inventario || state.inventario.pinturas),
+          infoBlock('Dónde', paso.donde),
+          infoBlock('Cómo', paso.como),
+          infoBlock('Para qué', paso.para_que),
+          infoBlock('Error típico', paso.error_tipico),
+          infoBlock('Arreglo', paso.arreglo),
+          infoBlock('Cuándo parar', paso.cuando_parar),
+          h('p', { class: 'help', text: ui.wakeMsg }),
+          h('button', { class: 'btn block', type: 'button', dataset: { testid: 'indice-pasos' }, text: 'Índice de pasos', onClick: () => { ui.showIndex = !ui.showIndex; render(); } }),
+          h('button', { class: 'btn block', type: 'button', text: 'Volver al resultado', onClick: () => go(`/resultado/${proyecto.id}`) }),
+        ),
+      ),
+      h('div', { class: 'guide-dock' },
         h('button', { class: 'btn', type: 'button', dataset: { testid: 'paso-anterior' }, text: 'Anterior', disabled: ui.guideIndex === 0, onClick: () => { ui.guideIndex -= 1; render(); } }),
+        h('button', {
+          class: hecho ? 'btn forest' : 'btn primary',
+          type: 'button',
+          dataset: { testid: 'marcar-hecho' },
+          text: hecho ? 'Hecho' : 'Marcar hecho',
+          onClick: () => {
+            const set = new Set(proyecto.pasos_hechos || []);
+            if (set.has(paso.id)) set.delete(paso.id);
+            else set.add(paso.id);
+            saveProyectoLocal({ ...proyecto, pasos_hechos: [...set] });
+          },
+        }),
         h('button', { class: 'btn', type: 'button', dataset: { testid: 'paso-siguiente' }, text: 'Siguiente', disabled: ui.guideIndex >= pasos.length - 1, onClick: () => { ui.guideIndex += 1; render(); } }),
       ),
-      h('button', {
-        class: hecho ? 'btn forest block' : 'btn primary block',
-        type: 'button',
-        dataset: { testid: 'marcar-hecho' },
-        text: hecho ? 'Paso hecho' : 'Marcar como hecho',
-        onClick: () => {
-          const set = new Set(proyecto.pasos_hechos || []);
-          if (set.has(paso.id)) set.delete(paso.id);
-          else set.add(paso.id);
-          saveProyectoLocal({ ...proyecto, pasos_hechos: [...set] });
-        },
-      }),
-      h('button', { class: 'btn block', type: 'button', dataset: { testid: 'indice-pasos' }, text: 'Índice de pasos', onClick: () => { ui.showIndex = !ui.showIndex; render(); } }),
-      h('button', { class: 'btn block', type: 'button', text: 'Volver al resultado', onClick: () => go(`/resultado/${proyecto.id}`) }),
     ),
   );
 
@@ -1292,22 +1378,28 @@ function renderPasoPinturas(paso, inventario) {
         ),
       );
     }
+    const mezcla = mix.partes.length > 1;
+    const ratio = mezcla ? mix.partes.map((parte) => String(parte.proporcion)).join(' : ') : '';
     const parts = mix.partes.map((parte) => {
       const p = paintById(parte.pintura_id, inventario);
       return h('div', { class: 'row' },
         h('div', { class: 'swatch', style: { background: p?.color || '#ccc' } }),
-        h('span', { text: `${p?.nombre || parte.pintura_id} · ${parte.proporcion}` }),
+        h('span', { text: p?.nombre || parte.pintura_id }),
       );
     });
     return h('div', { class: 'mix' },
       mix.resultado ? h('div', { class: 'swatch', style: { background: mix.resultado } }) : null,
-      h('div', { class: 'stack' }, ...parts, mix.nota ? h('span', { class: 'muted', text: mix.nota }) : null),
+      h('div', { class: 'stack' },
+        ...parts,
+        mezcla ? h('strong', { text: `Mezcla ${ratio}` }) : null,
+        mix.nota ? h('span', { class: 'muted', text: mix.nota }) : null,
+      ),
     );
   });
 }
 
 function infoBlock(title, text) {
-  return h('div', { class: 'stack' }, h('h3', { text: title }), h('p', { text: text || '—' }));
+  return h('div', { class: 'info-block' }, h('h3', { text: title }), h('p', { text: text || '—' }));
 }
 
 async function requestWake() {

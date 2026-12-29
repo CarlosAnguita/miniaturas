@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "solicitud_id": "sol-pinturas-ej",
+  "tipo": "pinturas",
+  "creada": "2026-03-12T10:35:00+01:00",
+  "estado": "ok",
+  "pinturas": [
+    {
+      "nombre": "Rojo forja",
+      "marca": "Taller Norte",
+      "color": "#8b1e1e",
+      "tipo": "acrilica",
+      "confianza": "alta",
+      "foto": "fotos/botes-mesa-01.jpg",
+      "punto": [0.31, 0.54],
+      "duplicada_de": "rojo-base-01"
+    },
+    {
+      "nombre": "Verde musgo",
+      "marca": "Taller Norte",
+      "color": "#4f6b32",
+      "tipo": "acrilica",
+      "confianza": "media",
+      "duda": "La etiqueta está girada; el tono podría ser más oliva.",
+      "foto": "fotos/botes-mesa-02.jpg",
+      "punto": [0.62, 0.48]
+    }
+  ]
+}

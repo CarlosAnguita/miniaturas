@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "definiciones.json",
+  "title": "Definiciones compartidas del contrato v1",
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{3,64}$",
+      "description": "Identificador [a-z0-9-]{3,64}"
+    },
+    "fecha": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "ISO 8601 con zona"
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-f]{6}$",
+      "description": "Color #rrggbb en minúsculas"
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "vista": {
+      "type": "string",
+      "enum": ["frontal", "trasera"]
+    },
+    "coordenada": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "punto": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "$ref": "#/definitions/coordenada" }
+    },
+    "ruta_foto": {
+      "type": "string",
+      "pattern": "^fotos/[a-z0-9-]{3,64}\\.jpg$"
+    },
+    "tipo_pintura": {
+      "type": "string",
+      "enum": ["acrilica", "lavado", "contrast", "metalica", "imprimacion", "otra"]
+    },
+    "pintura": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "nombre", "color", "tipo"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "nombre": { "type": "string", "minLength": 1 },
+        "marca": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/definitions/color" },
+        "tipo": { "$ref": "#/definitions/tipo_pintura" },
+        "notas": { "type": "string" }
+      }
+    },
+    "forma_elipse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vista", "tipo", "cx", "cy", "rx", "ry"],
+      "properties": {
+        "vista": { "$ref": "#/definitions/vista" },
+        "tipo": { "type": "string", "const": "elipse" },
+        "cx": { "$ref": "#/definitions/coordenada" },
+        "cy": { "$ref": "#/definitions/coordenada" },
+        "rx": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "ry": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    },
+    "forma_poligono": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vista", "tipo", "puntos"],
+      "properties": {
+        "vista": { "$ref": "#/definitions/vista" },
+        "tipo": { "type": "string", "const": "poligono" },
+        "puntos": {
+          "type": "array",
+          "minItems": 3,
+          "items": { "$ref": "#/definitions/punto" }
+        }
+      }
+    },
+    "forma": {
+      "oneOf": [
+        { "$ref": "#/definitions/forma_elipse" },
+        { "$ref": "#/definitions/forma_poligono" }
+      ]
+    },
+    "zona": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "nombre", "material", "formas"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "nombre": { "type": "string", "minLength": 1 },
+        "material": {
+          "type": "string",
+          "enum": ["armadura", "tela", "piel", "metal", "cuero", "peana", "otro"]
+        },
+        "color": { "$ref": "#/definitions/color" },
+        "formas": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/forma" }
+        }
+      }
+    },
+    "fotos_guia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frontal"],
+      "properties": {
+        "frontal": { "$ref": "#/definitions/ruta_foto" },
+        "trasera": { "$ref": "#/definitions/ruta_foto" }
+      }
+    },
+    "foco_solicitud": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vista", "punto"],
+      "properties": {
+        "vista": { "$ref": "#/definitions/vista" },
+        "punto": { "$ref": "#/definitions/punto" }
+      }
+    },
+    "marca": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vista", "punto", "texto"],
+      "properties": {
+        "vista": { "$ref": "#/definitions/vista" },
+        "punto": { "$ref": "#/definitions/punto" },
+        "texto": { "type": "string", "minLength": 1 }
+      }
+    },
+    "rol_color": {
+      "type": "string",
+      "enum": ["dominante", "secundario", "acento", "otro"]
+    }
+  }
+}

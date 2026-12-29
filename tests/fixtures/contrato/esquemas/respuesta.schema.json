@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "respuesta.schema.json",
+  "title": "respuestas/<id>.json",
+  "oneOf": [
+    { "$ref": "#/definitions/respuesta_error" },
+    { "$ref": "#/definitions/respuesta_pinturas" },
+    { "$ref": "#/definitions/respuesta_guia" }
+  ],
+  "definitions": {
+    "respuesta_error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "solicitud_id", "tipo", "creada", "estado", "mensaje"],
+      "properties": {
+        "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+        "solicitud_id": { "$ref": "definiciones.json#/definitions/id" },
+        "tipo": { "type": "string", "enum": ["pinturas", "guia"] },
+        "creada": { "$ref": "definiciones.json#/definitions/fecha" },
+        "estado": { "type": "string", "const": "error" },
+        "mensaje": { "type": "string", "minLength": 1 }
+      }
+    },
+    "pintura_detectada": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color", "tipo", "confianza"],
+      "properties": {
+        "nombre": { "type": "string", "minLength": 1 },
+        "marca": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "definiciones.json#/definitions/color" },
+        "tipo": { "$ref": "definiciones.json#/definitions/tipo_pintura" },
+        "confianza": { "type": "string", "enum": ["alta", "media", "baja"] },
+        "duda": { "type": "string" },
+        "foto": { "$ref": "definiciones.json#/definitions/ruta_foto" },
+        "punto": { "$ref": "definiciones.json#/definitions/punto" },
+        "duplicada_de": { "$ref": "definiciones.json#/definitions/id" }
+      }
+    },
+    "respuesta_pinturas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "solicitud_id",
+        "tipo",
+        "creada",
+        "estado",
+        "pinturas"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+        "solicitud_id": { "$ref": "definiciones.json#/definitions/id" },
+        "tipo": { "type": "string", "const": "pinturas" },
+        "creada": { "$ref": "definiciones.json#/definitions/fecha" },
+        "estado": { "type": "string", "const": "ok" },
+        "mensaje": { "type": "string" },
+        "pinturas": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/pintura_detectada" }
+        }
+      }
+    },
+    "parte_pintura": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pintura_id", "proporcion"],
+      "properties": {
+        "pintura_id": { "$ref": "definiciones.json#/definitions/id" },
+        "proporcion": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "uso_pintura": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["partes"],
+      "properties": {
+        "partes": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "$ref": "#/definitions/parte_pintura" }
+        },
+        "resultado": { "$ref": "definiciones.json#/definitions/color" },
+        "nota": { "type": "string", "minLength": 1 }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "partes": { "minItems": 1, "maxItems": 2 }
+          }
+        },
+        {
+          "required": ["resultado", "nota"],
+          "properties": {
+            "partes": { "maxItems": 0 }
+          }
+        }
+      ]
+    },
+    "paso": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "fase",
+        "titulo",
+        "zonas",
+        "pinturas",
+        "donde",
+        "como",
+        "para_que",
+        "error_tipico",
+        "arreglo",
+        "cuando_parar"
+      ],
+      "properties": {
+        "id": { "$ref": "definiciones.json#/definitions/id" },
+        "fase": {
+          "type": "string",
+          "enum": [
+            "imprimacion",
+            "base",
+            "sombras",
+            "tono_medio",
+            "luces",
+            "perfilado",
+            "foco",
+            "peana",
+            "otro"
+          ]
+        },
+        "titulo": { "type": "string", "minLength": 1 },
+        "zonas": {
+          "type": "array",
+          "items": { "$ref": "definiciones.json#/definitions/id" }
+        },
+        "resaltar": { "type": "string", "enum": ["luces", "sombras"] },
+        "pinturas": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/uso_pintura" }
+        },
+        "donde": { "type": "string", "minLength": 1 },
+        "como": { "type": "string", "minLength": 1 },
+        "para_que": { "type": "string", "minLength": 1 },
+        "error_tipico": { "type": "string", "minLength": 1 },
+        "arreglo": { "type": "string", "minLength": 1 },
+        "cuando_parar": { "type": "string", "minLength": 1 }
+      }
+    },
+    "respuesta_guia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "solicitud_id",
+        "tipo",
+        "creada",
+        "estado",
+        "resumen",
+        "esquema",
+        "zonas",
+        "mapa_luz",
+        "avisos",
+        "pasos"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+        "solicitud_id": { "$ref": "definiciones.json#/definitions/id" },
+        "tipo": { "type": "string", "const": "guia" },
+        "creada": { "$ref": "definiciones.json#/definitions/fecha" },
+        "estado": { "type": "string", "const": "ok" },
+        "mensaje": { "type": "string" },
+        "resumen": { "type": "string", "minLength": 1 },
+        "esquema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["explicacion", "colores"],
+          "properties": {
+            "explicacion": { "type": "string", "minLength": 1 },
+            "colores": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["rol", "color", "nombre"],
+                "properties": {
+                  "rol": { "$ref": "definiciones.json#/definitions/rol_color" },
+                  "color": { "$ref": "definiciones.json#/definitions/color" },
+                  "nombre": { "type": "string", "minLength": 1 },
+                  "donde": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "foco": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vista", "punto", "explicacion"],
+          "properties": {
+            "vista": { "$ref": "definiciones.json#/definitions/vista" },
+            "punto": { "$ref": "definiciones.json#/definitions/punto" },
+            "explicacion": { "type": "string", "minLength": 1 }
+          }
+        },
+        "zonas": {
+          "type": "array",
+          "items": { "$ref": "definiciones.json#/definitions/zona" }
+        },
+        "mapa_luz": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["nota", "luces", "sombras"],
+          "properties": {
+            "nota": { "type": "string", "minLength": 1 },
+            "luces": {
+              "type": "array",
+              "items": { "$ref": "definiciones.json#/definitions/forma" }
+            },
+            "sombras": {
+              "type": "array",
+              "items": { "$ref": "definiciones.json#/definitions/forma" }
+            }
+          }
+        },
+        "avisos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["falta", "alternativa"],
+            "properties": {
+              "falta": { "type": "string", "minLength": 1 },
+              "alternativa": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "pasos": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/paso" }
+        }
+      }
+    }
+  }
+}

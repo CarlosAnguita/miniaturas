@@ -11,6 +11,8 @@ export const TEMPERATURAS = ['calida', 'neutra', 'fria'];
 export const ATAJOS_LUZ = ['cenital', 'tres_cuartos', 'lateral'];
 export const FOTO_LADO_MAX = 1600;
 export const FOTO_BYTES_MAX = 900 * 1024;
+export const FECHA_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+export const FOTO_RE = /^fotos\/[a-z0-9-]{3,64}\.jpg$/;
 
 export const ETIQUETAS_TIPO = {
   acrilica: 'Acrílica',
@@ -52,6 +54,18 @@ export const ETIQUETAS_MATERIAL = {
 
 export function nowIso() {
   return new Date().toISOString();
+}
+
+export function isFecha(value) {
+  return typeof value === 'string' && FECHA_RE.test(value);
+}
+
+export function isFotoPath(value) {
+  return typeof value === 'string' && FOTO_RE.test(value);
+}
+
+export function fechaOrNow(value) {
+  return isFecha(value) ? value : nowIso();
 }
 
 export function isId(value) {
@@ -136,7 +150,7 @@ export function sanitizeInventario(raw) {
     : [];
   return {
     schema_version: SCHEMA_VERSION,
-    actualizado: typeof raw?.actualizado === 'string' ? raw.actualizado : nowIso(),
+    actualizado: fechaOrNow(raw?.actualizado),
     pinturas,
   };
 }
@@ -209,18 +223,18 @@ export function sanitizePaso(raw) {
 
 export function sanitizeProyecto(raw) {
   if (!raw || typeof raw !== 'object' || !isId(raw.id)) return null;
-  const frontal = typeof raw.fotos?.frontal === 'string' ? raw.fotos.frontal : '';
+  const frontal = isFotoPath(raw.fotos?.frontal) ? raw.fotos.frontal : '';
   if (!frontal) return null;
   const proyecto = {
     schema_version: SCHEMA_VERSION,
     id: raw.id,
     nombre: asText(raw.nombre, 'Proyecto').trim() || 'Proyecto',
-    creado: typeof raw.creado === 'string' ? raw.creado : nowIso(),
-    actualizado: typeof raw.actualizado === 'string' ? raw.actualizado : nowIso(),
+    creado: fechaOrNow(raw.creado),
+    actualizado: fechaOrNow(raw.actualizado),
     fotos: { frontal },
     pasos_hechos: Array.isArray(raw.pasos_hechos) ? raw.pasos_hechos.filter(isId) : [],
   };
-  if (typeof raw.fotos?.trasera === 'string' && raw.fotos.trasera) {
+  if (isFotoPath(raw.fotos?.trasera) && raw.fotos.trasera !== frontal) {
     proyecto.fotos.trasera = raw.fotos.trasera;
   }
   if (isId(raw.solicitud_actual)) proyecto.solicitud_actual = raw.solicitud_actual;
@@ -239,6 +253,7 @@ export function sanitizeProyecto(raw) {
     if (Object.keys(ajustes).length) proyecto.ajustes_zonas = ajustes;
   }
   if (raw.archivado === true) proyecto.archivado = true;
+  else if (raw.archivado === false) proyecto.archivado = false;
   return proyecto;
 }
 
@@ -264,17 +279,17 @@ export function sanitizeSolicitud(raw) {
     schema_version: SCHEMA_VERSION,
     id: raw.id,
     tipo: raw.tipo,
-    creada: typeof raw.creada === 'string' ? raw.creada : nowIso(),
+    creada: fechaOrNow(raw.creada),
     inventario,
   };
   if (raw.tipo === 'pinturas') {
-    const fotos = Array.isArray(raw.fotos) ? raw.fotos.filter((f) => typeof f === 'string') : [];
+    const fotos = Array.isArray(raw.fotos) ? raw.fotos.filter(isFotoPath) : [];
     if (fotos.length < 1) return null;
     const sol = { ...base, fotos: fotos.slice(0, 6) };
     if (typeof raw.notas === 'string' && raw.notas.trim()) sol.notas = raw.notas.trim();
     return sol;
   }
-  if (!isId(raw.proyecto_id) || typeof raw.fotos?.frontal !== 'string') return null;
+  if (!isId(raw.proyecto_id) || !isFotoPath(raw.fotos?.frontal)) return null;
   const colores = Array.isArray(raw.esquema?.colores)
     ? raw.esquema.colores
         .map((c) => {
@@ -297,7 +312,9 @@ export function sanitizeSolicitud(raw) {
     },
     luz: sanitizeLuz(raw.luz),
   };
-  if (typeof raw.fotos.trasera === 'string' && raw.fotos.trasera) sol.fotos.trasera = raw.fotos.trasera;
+  if (isFotoPath(raw.fotos.trasera) && raw.fotos.trasera !== raw.fotos.frontal) {
+    sol.fotos.trasera = raw.fotos.trasera;
+  }
   if (typeof raw.esquema?.descripcion === 'string' && raw.esquema.descripcion.trim()) {
     sol.esquema.descripcion = raw.esquema.descripcion.trim();
   }
@@ -341,9 +358,9 @@ export function sanitizeRespuestaPinturas(raw) {
           if (typeof p.nombre === 'string' && p.nombre.trim()) item.nombre = p.nombre.trim();
           if (typeof p.marca === 'string' && p.marca.trim()) item.marca = p.marca.trim();
           if (typeof p.duda === 'string' && p.duda.trim()) item.duda = p.duda.trim();
-          if (typeof p.foto === 'string') item.foto = p.foto;
+          if (isFotoPath(p.foto)) item.foto = p.foto;
           const punto = sanitizePunto(p.punto);
-          if (punto) item.punto = punto;
+          if (punto && item.foto) item.punto = punto;
           if (isId(p.duplicada_de)) item.duplicada_de = p.duplicada_de;
           return item;
         })
@@ -422,7 +439,7 @@ export function sanitizeRespuesta(raw) {
     schema_version: SCHEMA_VERSION,
     solicitud_id: raw.solicitud_id,
     tipo: raw.tipo,
-    creada: typeof raw.creada === 'string' ? raw.creada : nowIso(),
+    creada: fechaOrNow(raw.creada),
     estado,
   };
   if (estado === 'error') {
@@ -450,17 +467,53 @@ export function zonasConAjustes(zonas, ajustes) {
   });
 }
 
-export function buildInventarioFile(pinturas) {
+export function documentoPintura(raw) {
+  const p = sanitizePintura(raw);
+  if (!p) return null;
+  const out = { id: p.id, nombre: p.nombre, color: p.color, tipo: p.tipo };
+  if (p.marca) out.marca = p.marca;
+  if (p.notas) out.notas = p.notas;
+  return out;
+}
+
+export function documentoInventario(raw) {
+  const inv = sanitizeInventario(raw || {});
   return {
     schema_version: SCHEMA_VERSION,
-    actualizado: nowIso(),
-    pinturas: pinturas.map((p) => {
-      const out = { id: p.id, nombre: p.nombre, color: p.color, tipo: p.tipo };
-      if (p.marca) out.marca = p.marca;
-      if (p.notas) out.notas = p.notas;
-      return out;
-    }),
+    actualizado: fechaOrNow(inv.actualizado),
+    pinturas: inv.pinturas.map(documentoPintura).filter(Boolean),
   };
+}
+
+export function documentoProyecto(raw) {
+  const p = sanitizeProyecto(raw);
+  if (!p) return null;
+  const out = {
+    schema_version: SCHEMA_VERSION,
+    id: p.id,
+    nombre: p.nombre,
+    creado: fechaOrNow(p.creado),
+    actualizado: fechaOrNow(p.actualizado),
+    fotos: { frontal: p.fotos.frontal },
+    pasos_hechos: p.pasos_hechos,
+  };
+  if (p.fotos.trasera) out.fotos.trasera = p.fotos.trasera;
+  if (p.solicitud_actual) out.solicitud_actual = p.solicitud_actual;
+  if (p.ajustes_zonas) out.ajustes_zonas = p.ajustes_zonas;
+  if (typeof p.archivado === 'boolean') out.archivado = p.archivado;
+  return out;
+}
+
+export function documentoSolicitud(raw) {
+  return sanitizeSolicitud(raw);
+}
+
+export function buildInventarioFile(pinturas) {
+  return documentoInventario({
+    schema_version: SCHEMA_VERSION,
+    actualizado: nowIso(),
+    pinturas,
+  });
 }
 
 export function possibleDuplicate(candidate, inventario) {

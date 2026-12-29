@@ -96,26 +96,80 @@ export function blobToBase64(blob) {
 }
 
 export async function makePlaceholderJpeg(label, colors = ['#2f5d50', '#b5452a']) {
+  return makeFigureJpeg(label, { back: String(label).toLowerCase().includes('trasera'), colors });
+}
+
+export async function makeFigureJpeg(label, { back = false, colors = ['#2f5d50', '#8c302a'] } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = 480;
   canvas.height = 640;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#d8d0c4';
+  const cape = colors[0] || '#2f5d50';
+  const shield = colors[1] || '#8c302a';
+
+  const sky = ctx.createLinearGradient(0, 0, 0, 640);
+  sky.addColorStop(0, '#efe6d6');
+  sky.addColorStop(1, '#d9cbb6');
+  ctx.fillStyle = sky;
   ctx.fillRect(0, 0, 480, 640);
-  ctx.fillStyle = '#5c4a3a';
-  ctx.fillRect(0, 530, 480, 110);
-  ctx.fillStyle = colors[0];
+
+  ctx.fillStyle = '#6b5344';
+  ctx.fillRect(0, 548, 480, 92);
+  ctx.fillStyle = '#5a4638';
   ctx.beginPath();
-  ctx.ellipse(240, 545, 120, 28, 0, 0, Math.PI * 2);
+  ctx.ellipse(240, 552, 118, 22, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = colors[1];
-  ctx.fillRect(175, 250, 130, 250);
+
+  ctx.fillStyle = back ? '#24483e' : cape;
   ctx.beginPath();
-  ctx.arc(240, 210, 52, 0, Math.PI * 2);
+  ctx.moveTo(168, 210);
+  ctx.quadraticCurveTo(150, 340, 176, 500);
+  ctx.lineTo(304, 500);
+  ctx.quadraticCurveTo(330, 340, 312, 210);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#f4efe6';
-  ctx.font = '28px sans-serif';
+
+  ctx.fillStyle = back ? '#3d4a42' : '#3f6b5c';
+  ctx.fillRect(198, 300, 84, 150);
+  ctx.fillStyle = '#2c3330';
+  ctx.fillRect(206, 448, 28, 78);
+  ctx.fillRect(246, 448, 28, 78);
+
+  if (!back) {
+    ctx.fillStyle = shield;
+    ctx.beginPath();
+    ctx.ellipse(142, 318, 38, 78, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c4a15a';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#b7bcc4';
+    ctx.fillRect(328, 188, 14, 230);
+    ctx.fillStyle = '#8d939c';
+    ctx.beginPath();
+    ctx.moveTo(322, 188);
+    ctx.lineTo(348, 188);
+    ctx.lineTo(335, 158);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#6a543c';
+    ctx.fillRect(292, 250, 46, 90);
+  }
+
+  ctx.fillStyle = '#c49a7a';
+  ctx.beginPath();
+  ctx.ellipse(240, 168, 42, 48, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#8d939c';
+  ctx.beginPath();
+  ctx.ellipse(240, 142, 50, 34, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.fillRect(190, 142, 100, 16);
+
+  ctx.fillStyle = 'rgba(31,36,48,0.55)';
+  ctx.font = '22px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(label, 240, 80);
-  return canvasToJpeg(canvas, 0.82);
+  ctx.fillText(label, 240, 48);
+  return canvasToJpeg(canvas, 0.86);
 }

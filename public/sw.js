@@ -1,4 +1,4 @@
-const CACHE = 'miniaturas-shell-v1';
+const CACHE = 'miniaturas-shell-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -35,7 +35,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => cached);
+        .catch(() => cached || caches.match('./index.html') || caches.match('./'));
       return cached || fetched;
     }),
   );

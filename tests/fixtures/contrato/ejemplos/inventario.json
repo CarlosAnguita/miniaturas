@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "actualizado": "2026-03-12T10:15:00+01:00",
+  "pinturas": [
+    {
+      "id": "neg-imprim-01",
+      "nombre": "Negro imprimación",
+      "marca": "Taller Norte",
+      "color": "#1a1a1a",
+      "tipo": "imprimacion"
+    },
+    {
+      "id": "rojo-base-01",
+      "nombre": "Rojo forja",
+      "marca": "Taller Norte",
+      "color": "#8b1e1e",
+      "tipo": "acrilica",
+      "notas": "Base mate para capas"
+    },
+    {
+      "id": "piel-media-01",
+      "nombre": "Piel media",
+      "marca": "Taller Norte",
+      "color": "#c48a62",
+      "tipo": "acrilica"
+    },
+    {
+      "id": "lavado-sombra-01",
+      "nombre": "Sombra parda",
+      "color": "#3b2416",
+      "tipo": "lavado"
+    },
+    {
+      "id": "plata-01",
+      "nombre": "Plata vieja",
+      "marca": "Taller Norte",
+      "color": "#b0b4b8",
+      "tipo": "metalica"
+    }
+  ]
+}
