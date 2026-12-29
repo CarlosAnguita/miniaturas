@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "proy-orco-01",
+  "nombre": "Orco de práctica",
+  "creado": "2026-03-12T11:00:00+01:00",
+  "actualizado": "2026-03-12T18:40:00+01:00",
+  "fotos": {
+    "frontal": "fotos/orco-frontal.jpg",
+    "trasera": "fotos/orco-trasera.jpg"
+  },
+  "solicitud_actual": "sol-guia-ejemplo",
+  "pasos_hechos": ["paso-imprimacion"],
+  "ajustes_zonas": {
+    "zona-armadura": {
+      "nombre": "Peto"
+    }
+  },
+  "archivado": false
+}

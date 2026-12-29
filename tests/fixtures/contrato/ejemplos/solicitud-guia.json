@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "id": "sol-guia-ejemplo",
+  "tipo": "guia",
+  "creada": "2026-03-12T11:05:00+01:00",
+  "inventario": [
+    {
+      "id": "neg-imprim-01",
+      "nombre": "Negro imprimación",
+      "marca": "Taller Norte",
+      "color": "#1a1a1a",
+      "tipo": "imprimacion"
+    },
+    {
+      "id": "rojo-base-01",
+      "nombre": "Rojo forja",
+      "marca": "Taller Norte",
+      "color": "#8b1e1e",
+      "tipo": "acrilica"
+    },
+    {
+      "id": "piel-media-01",
+      "nombre": "Piel media",
+      "marca": "Taller Norte",
+      "color": "#c48a62",
+      "tipo": "acrilica"
+    },
+    {
+      "id": "lavado-sombra-01",
+      "nombre": "Sombra parda",
+      "color": "#3b2416",
+      "tipo": "lavado"
+    },
+    {
+      "id": "plata-01",
+      "nombre": "Plata vieja",
+      "marca": "Taller Norte",
+      "color": "#b0b4b8",
+      "tipo": "metalica"
+    }
+  ],
+  "proyecto_id": "proy-orco-01",
+  "nombre": "Orco de práctica",
+  "fotos": {
+    "frontal": "fotos/orco-frontal.jpg",
+    "trasera": "fotos/orco-trasera.jpg"
+  },
+  "esquema": {
+    "descripcion": "Orco de mesa con armadura roja y piel verdosa; no hay verde en el inventario.",
+    "colores": [
+      { "rol": "dominante", "color": "#8b1e1e", "donde": "armadura" },
+      { "rol": "secundario", "color": "#5a7a3a", "donde": "piel" },
+      { "rol": "acento", "color": "#b0b4b8", "donde": "filos" }
+    ],
+    "pide_propuesta": false
+  },
+  "luz": {
+    "azimut": 315,
+    "elevacion": 45,
+    "atajo": "tres_cuartos",
+    "temperatura": "neutra"
+  },
+  "foco": {
+    "vista": "frontal",
+    "punto": [0.52, 0.28]
+  },
+  "marcas": [
+    {
+      "vista": "frontal",
+      "punto": [0.48, 0.62],
+      "texto": "El peto llega hasta aquí"
+    }
+  ],
+  "notas": "Miniatura de 32 mm, ya montada en peana."
+}

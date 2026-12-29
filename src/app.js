@@ -1,0 +1,1492 @@
+import { h, clear } from './lib/dom.js';
+import {
+  ETIQUETAS_FASE,
+  ETIQUETAS_MATERIAL,
+  ETIQUETAS_ROL,
+  ETIQUETAS_TIPO,
+  TIPOS_PINTURA,
+  zonasConAjustes,
+  possibleDuplicate,
+  SCHEMA_VERSION,
+  nowIso,
+} from './lib/contract.js';
+import { TOKEN_HELP_URL } from './lib/github.js';
+import { makeId, fotoPath } from './lib/ids.js';
+import { ATAJOS } from './lib/light.js';
+import { processPhoto } from './lib/photos.js';
+import {
+  connectWithToken,
+  disconnect,
+  ensureFoto,
+  enterDemo,
+  fotoUrl,
+  hasPending,
+  isWaitTooLong,
+  waitTooLongMs,
+  pendingSolicitudes,
+  saveInventarioLocal,
+  saveProyectoLocal,
+  scheduleSync,
+  flushSync,
+  startPolling,
+  state,
+  subscribe,
+  uploadFotoThen,
+  uploadSolicitud,
+} from './lib/store.js';
+import { photoStage, viewToggle } from './ui/photo.js';
+
+const ui = {
+  route: parseRoute(),
+  error: '',
+  busy: '',
+  vista: 'frontal',
+  zoom: false,
+  guideIndex: 0,
+  showIndex: false,
+  wake: null,
+  wakeMsg: '',
+  draft: null,
+  review: null,
+  connectToken: '',
+  editingPaint: null,
+  zoneEdit: null,
+  revisionText: '',
+  waitTimer: null,
+};
+
+function parseRoute() {
+  const hash = location.hash.replace(/^#/, '') || '/';
+  const parts = hash.split('/').filter(Boolean);
+  return { name: parts[0] || 'inicio', id: parts[1] || '', extra: parts[2] || '' };
+}
+
+function go(path) {
+  location.hash = path;
+}
+
+function proyectoEstado(p) {
+  if (p.archivado) return 'Archivado';
+  const sol = p.solicitud_actual ? state.solicitudes[p.solicitud_actual] : null;
+  const resp = p.solicitud_actual ? state.respuestas[p.solicitud_actual] : null;
+  if (sol && !resp) return 'Pincelín trabajando';
+  if (resp?.estado === 'error') return 'Error de Pincelín';
+  if (resp?.estado === 'ok' && resp.tipo === 'guia') {
+    const total = resp.pasos?.length || 0;
+    const hechos = (p.pasos_hechos || []).filter((id) => resp.pasos.some((s) => s.id === id)).length;
+    if (total && hechos >= total) return 'Terminado';
+    if (hechos > 0) return `En curso · ${hechos}/${total}`;
+    return 'Guía lista';
+  }
+  return 'Borrador';
+}
+
+function currentGuia(proyecto) {
+  const resp = proyecto?.solicitud_actual ? state.respuestas[proyecto.solicitud_actual] : null;
+  if (resp?.estado === 'ok' && resp.tipo === 'guia') return resp;
+  return null;
+}
+
+function paintById(id, inventario = state.inventario.pinturas) {
+  return inventario.find((p) => p.id === id) || null;
+}
+
+async function loadProjectPhotos(proyecto) {
+  if (!proyecto) return;
+  await ensureFoto(proyecto.fotos.frontal);
+  if (proyecto.fotos.trasera) await ensureFoto(proyecto.fotos.trasera);
+}
+
+function header(title, subtitle) {
+  return h(
+    'div',
+    { class: 'topbar' },
+    h('div', { class: 'brand' }, h('strong', { text: title }), subtitle ? h('span', { text: subtitle }) : null),
+    h('div', { class: 'status-dot', text: syncLabel() }),
+  );
+}
+
+function syncLabel() {
+  if (state.demo) return 'Demo';
+  if (!navigator.onLine) return 'Sin conexión';
+  if (state.syncStatus === 'syncing' || state.syncStatus === 'pending') return 'Guardando…';
+  if (state.syncStatus === 'error') return 'Error al sincronizar';
+  return 'Sincronizado';
+}
+
+function banners() {
+  const nodes = [];
+  if (state.demo) {
+    nodes.push(
+      h('div', {
+        class: 'banner demo',
+        dataset: { testid: 'demo-banner' },
+        text: 'Modo demo: datos de ejemplo ficticios. No se usa ningún token ni el repositorio real.',
+      }),
+    );
+  }
+  if (ui.error) nodes.push(h('div', { class: 'banner error', text: ui.error }));
+  if (state.syncError) nodes.push(h('div', { class: 'banner error', text: state.syncError }));
+  if (ui.busy) nodes.push(h('div', { class: 'banner', text: ui.busy }));
+  if (hasPending()) {
+    nodes.push(
+      h('div', {
+        class: 'banner',
+        text: 'Pincelín está trabajando. Puede tardar unos minutos. Puedes cerrar la app y retomar después.',
+      }),
+    );
+  }
+  return nodes;
+}
+
+function navBar() {
+  if (!state.token && !state.demo) return null;
+  const name = ui.route.name;
+  const item = (label, path, active) => h('button', {
+    class: `nav-btn${active ? ' active' : ''}`,
+    type: 'button',
+    text: label,
+    'aria-current': active ? 'page' : null,
+    onClick: () => go(path),
+  });
+  return h(
+    'nav',
+    { class: 'nav' },
+    item('Inicio', '/', name === 'inicio' || name === ''),
+    item('Inventario', '/inventario', name === 'inventario' || name === 'revision'),
+    item('Nuevo proyecto', '/nuevo', name === 'nuevo'),
+  );
+}
+
+function renderConnect(root) {
+  root.append(
+    header('Miniaturas', 'Pinta con las pinturas que ya tienes'),
+    h(
+      'section',
+      { class: 'card stack' },
+      h('h1', { text: 'Conectar este dispositivo' }),
+      h('p', {
+        text: 'La app guarda tus fotos y proyectos en tu repositorio privado de GitHub. Pincelín, un asistente externo, clasifica las pinturas y escribe las guías. Suele tardar unos minutos.',
+      }),
+      h('h2', { text: 'Cómo crear el token' }),
+      h('p', {
+        text: 'Crea un token fine-grained con permiso Contents de lectura y escritura solo sobre CarlosAnguita/miniaturas-data. El token se queda únicamente en este dispositivo.',
+      }),
+      h(
+        'ol',
+        { class: 'stack' },
+        h('li', { text: 'Abre la página de tokens de GitHub.' }),
+        h('li', { text: 'Ponle un nombre, por ejemplo Miniaturas, y una caducidad.' }),
+        h('li', { text: 'En Repository access elige Only select repositories y marca miniaturas-data.' }),
+        h('li', { text: 'En Permissions → Contents elige Read and write. No hace falta ningún otro permiso.' }),
+        h('li', { text: 'Genera el token y pégalo aquí.' }),
+      ),
+      h('a', {
+        class: 'btn forest',
+        href: TOKEN_HELP_URL,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        text: 'Crear token en GitHub',
+      }),
+      h(
+        'label',
+        { class: 'field' },
+        'Token de GitHub',
+        h('input', {
+          type: 'password',
+          autocomplete: 'off',
+          dataset: { testid: 'token-input' },
+          value: ui.connectToken,
+          onInput: (e) => {
+            ui.connectToken = e.target.value;
+          },
+        }),
+      ),
+      h('button', {
+        class: 'btn primary block',
+        type: 'button',
+        dataset: { testid: 'connect-btn' },
+        text: 'Validar y conectar',
+        onClick: async () => {
+          ui.error = '';
+          ui.busy = 'Comprobando el token…';
+          render();
+          try {
+            await connectWithToken(ui.connectToken);
+            ui.connectToken = '';
+            ui.busy = '';
+            go('/');
+          } catch (err) {
+            ui.busy = '';
+            ui.error = err.message;
+            render();
+          }
+        },
+      }),
+      h('button', {
+        class: 'btn block',
+        type: 'button',
+        dataset: { testid: 'demo-btn' },
+        text: 'Probar con datos de ejemplo',
+        onClick: async () => {
+          ui.busy = 'Cargando el ejemplo…';
+          render();
+          await enterDemo();
+          ui.busy = '';
+          go('/');
+        },
+      }),
+    ),
+  );
+}
+
+async function renderHome(root) {
+  const proyectos = Object.values(state.proyectos).sort((a, b) => String(b.actualizado).localeCompare(String(a.actualizado)));
+  const activos = proyectos.filter((p) => !p.archivado);
+  const archivados = proyectos.filter((p) => p.archivado);
+  await Promise.all(activos.map(loadProjectPhotos));
+
+  const list = h('div', { class: 'project-list', dataset: { testid: 'project-list' } });
+  if (!activos.length) {
+    list.append(h('p', { class: 'muted', text: 'Aún no hay proyectos. Crea uno o abre el inventario.' }));
+  }
+  for (const p of activos) {
+    const url = fotoUrl(p.fotos.frontal);
+    list.append(
+      h(
+        'button',
+        {
+          class: 'project-item',
+          type: 'button',
+          dataset: { testid: `proyecto-${p.id}` },
+          onClick: () => openProject(p),
+        },
+        url ? h('img', { class: 'thumb', src: url, alt: '' }) : h('div', { class: 'thumb' }),
+        h('div', { class: 'stack' }, h('strong', { text: p.nombre }), h('span', { class: 'muted', text: proyectoEstado(p) })),
+      ),
+    );
+  }
+
+  root.append(
+    header('Inicio', `${state.inventario.pinturas.length} pinturas en el inventario`),
+    ...banners(),
+    h(
+      'section',
+      { class: 'card' },
+      h('h1', { text: 'Tus proyectos' }),
+      list,
+    ),
+  );
+
+  if (archivados.length) {
+    const arch = h('section', { class: 'card' }, h('h2', { text: 'Archivados' }));
+    for (const p of archivados) {
+      arch.append(
+        h(
+          'div',
+          { class: 'row' },
+          h('span', { text: p.nombre }),
+          h('button', {
+            class: 'btn',
+            type: 'button',
+            text: 'Sacar del archivo',
+            onClick: () => {
+              const next = { ...p };
+              delete next.archivado;
+              saveProyectoLocal(next);
+            },
+          }),
+        ),
+      );
+    }
+    root.append(arch);
+  }
+
+  root.append(
+    h(
+      'section',
+      { class: 'card' },
+      h('button', {
+        class: 'btn ghost',
+        type: 'button',
+        text: state.demo ? 'Salir del modo demo' : 'Desconectar este dispositivo',
+        onClick: async () => {
+          await disconnect();
+          go('/');
+        },
+      }),
+    ),
+  );
+}
+
+function openProject(p) {
+  const resp = p.solicitud_actual ? state.respuestas[p.solicitud_actual] : null;
+  const sol = p.solicitud_actual ? state.solicitudes[p.solicitud_actual] : null;
+  if (sol && !resp) go(`/espera/${sol.id}`);
+  else if (resp?.estado === 'error') go(`/espera/${sol.id}`);
+  else if (resp?.tipo === 'guia' && resp.estado === 'ok') go(`/resultado/${p.id}`);
+  else go(`/resultado/${p.id}`);
+}
+
+async function renderInventario(root) {
+  const list = h('div', { class: 'paint-list', dataset: { testid: 'paint-list' } });
+  for (const p of state.inventario.pinturas) {
+    list.append(
+      h(
+        'div',
+        { class: 'paint-item' },
+        h('div', { class: 'swatch', style: { background: p.color } }),
+        h('div', { class: 'stack' },
+          h('strong', { text: p.nombre }),
+          h('span', { class: 'muted', text: `${p.marca || 'Sin marca'} · ${ETIQUETAS_TIPO[p.tipo] || p.tipo}` }),
+        ),
+        h('button', { class: 'btn', type: 'button', text: 'Editar', onClick: () => { ui.editingPaint = { ...p }; render(); } }),
+        h('button', {
+          class: 'btn danger',
+          type: 'button',
+          text: 'Borrar',
+          onClick: () => {
+            saveInventarioLocal(
+              state.inventario.pinturas.filter((x) => x.id !== p.id),
+              [p.id],
+            );
+          },
+        }),
+      ),
+    );
+  }
+
+  root.append(
+    header('Inventario', 'Las pinturas que ya tienes'),
+    ...banners(),
+    h(
+      'section',
+      { class: 'card stack' },
+      h('h1', { text: 'Tus pinturas' }),
+      h('p', { text: 'Lo más cómodo es fotografiar los botes. También puedes añadir una pintura a mano.' }),
+      h('button', {
+        class: 'btn primary block',
+        type: 'button',
+        dataset: { testid: 'foto-botes' },
+        text: 'Añadir con fotos de los botes',
+        onClick: () => go('/inventario/fotos'),
+      }),
+      h('button', {
+        class: 'btn block',
+        type: 'button',
+        dataset: { testid: 'add-paint-manual' },
+        text: 'Añadir una pintura a mano',
+        onClick: () => {
+          ui.editingPaint = { id: '', nombre: '', marca: '', color: '#2f5d50', tipo: 'acrilica', notas: '' };
+          render();
+        },
+      }),
+    ),
+    h('section', { class: 'card' }, list),
+  );
+
+  if (ui.editingPaint) root.append(paintEditor());
+}
+
+function paintEditor() {
+  const p = ui.editingPaint;
+  return h(
+    'section',
+    { class: 'card stack', dataset: { testid: 'paint-editor' } },
+    h('h2', { text: p.id ? 'Editar pintura' : 'Nueva pintura' }),
+    field('Nombre', p.nombre, (v) => { p.nombre = v; }),
+    field('Marca', p.marca || '', (v) => { p.marca = v; }),
+    h('label', { class: 'field' }, 'Color', h('input', {
+      type: 'color',
+      value: p.color || '#2f5d50',
+      onInput: (e) => { p.color = e.target.value; },
+    })),
+    h('label', { class: 'field' }, 'Tipo', tipoSelect(p.tipo, (v) => { p.tipo = v; })),
+    field('Notas', p.notas || '', (v) => { p.notas = v; }),
+    h('div', { class: 'btn-row' },
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        text: 'Guardar',
+        onClick: () => {
+          const pinturas = [...state.inventario.pinturas];
+          const item = {
+            id: p.id || makeId('pintura'),
+            nombre: (p.nombre || '').trim() || 'Pintura sin nombre',
+            color: p.color,
+            tipo: p.tipo || 'acrilica',
+          };
+          if (p.marca?.trim()) item.marca = p.marca.trim();
+          if (p.notas?.trim()) item.notas = p.notas.trim();
+          const idx = pinturas.findIndex((x) => x.id === item.id);
+          if (idx >= 0) pinturas[idx] = item;
+          else pinturas.push(item);
+          saveInventarioLocal(pinturas);
+          ui.editingPaint = null;
+          render();
+        },
+      }),
+      h('button', { class: 'btn', type: 'button', text: 'Cancelar', onClick: () => { ui.editingPaint = null; render(); } }),
+    ),
+  );
+}
+
+function field(label, value, onChange) {
+  return h('label', { class: 'field' }, label, h('input', {
+    type: 'text',
+    value: value || '',
+    onInput: (e) => onChange(e.target.value),
+  }));
+}
+
+function tipoSelect(value, onChange) {
+  const sel = h('select', { onChange: (e) => onChange(e.target.value) });
+  for (const t of TIPOS_PINTURA) sel.append(h('option', { value: t, text: ETIQUETAS_TIPO[t] }));
+  sel.value = value || 'acrilica';
+  return sel;
+}
+
+function renderFotosBotes(root) {
+  if (!ui.draft || ui.draft.kind !== 'botes') {
+    ui.draft = { kind: 'botes', files: [], notas: '' };
+  }
+  const d = ui.draft;
+  root.append(
+    header('Fotos de los botes', 'Etiquetas legibles y luz neutra'),
+    ...banners(),
+    h(
+      'section',
+      { class: 'card stack' },
+      h('h1', { text: 'Antes de fotografiar' }),
+      h('p', { text: 'Coloca los botes de forma que se lean las etiquetas. Usa luz neutra, sin reflejos fuertes ni sombras de color.' }),
+      h('p', { class: 'help', text: 'Puedes subir o hacer de 1 a 6 fotos.' }),
+      h('input', {
+        type: 'file',
+        accept: 'image/*',
+        multiple: true,
+        capture: 'environment',
+        dataset: { testid: 'botes-input' },
+        onChange: async (e) => {
+          const files = [...(e.target.files || [])].slice(0, 6);
+          d.files = files;
+          render();
+        },
+      }),
+      h('p', { text: d.files.length ? `${d.files.length} foto(s) listas.` : 'Ninguna foto todavía.' }),
+      h('label', { class: 'field' }, 'Notas para Pincelín (opcional)', h('textarea', {
+        value: d.notas,
+        onInput: (e) => { d.notas = e.target.value; },
+      })),
+      h('button', {
+        class: 'btn primary block',
+        type: 'button',
+        dataset: { testid: 'enviar-pinturas' },
+        disabled: d.files.length < 1,
+        text: 'Enviar a Pincelín',
+        onClick: () => enviarPinturas(),
+      }),
+      h('button', { class: 'btn block', type: 'button', text: 'Volver', onClick: () => go('/inventario') }),
+    ),
+  );
+}
+
+async function enviarPinturas() {
+  ui.error = '';
+  ui.busy = 'Preparando y subiendo las fotos…';
+  render();
+  try {
+    const fotos = [];
+    for (const file of ui.draft.files.slice(0, 6)) {
+      const blob = await processPhoto(file);
+      const id = makeId('foto');
+      const path = fotoPath(id);
+      await uploadFotoThen(path, blob);
+      fotos.push(path);
+    }
+    const sol = {
+      schema_version: SCHEMA_VERSION,
+      id: makeId('sol'),
+      tipo: 'pinturas',
+      creada: nowIso(),
+      inventario: state.inventario.pinturas,
+      fotos,
+    };
+    if (ui.draft.notas.trim()) sol.notas = ui.draft.notas.trim();
+    await uploadSolicitud(sol);
+    ui.busy = '';
+    ui.draft = null;
+    go(`/espera/${sol.id}`);
+  } catch (err) {
+    ui.busy = '';
+    ui.error = err.message;
+    render();
+  }
+}
+
+async function renderEspera(root, id) {
+  const sol = state.solicitudes[id];
+  const resp = state.respuestas[id];
+  startPolling();
+  root.append(header('Pincelín', 'Puede tardar unos minutos'), ...banners());
+  if (!sol) {
+    root.append(h('section', { class: 'card' }, h('p', { text: 'No se encuentra esa solicitud.' })));
+    return;
+  }
+  if (!resp) {
+    const card = h(
+      'section',
+      { class: 'card stack', dataset: { testid: 'espera' } },
+      h('h1', { text: 'Pincelín está trabajando' }),
+      h('p', { text: 'Puede tardar unos minutos. Puedes cerrar la app: al volver, seguirá esperando y consultará solo mientras la tengas abierta.' }),
+      h('p', { class: 'muted', text: `Solicitud enviada: ${new Date(sol.creada).toLocaleString('es-ES')}` }),
+    );
+    if (isWaitTooLong(sol)) {
+      card.append(
+        h('p', { text: 'Está tardando más de lo habitual. Puedes reenviar el mismo trabajo como una solicitud nueva.' }),
+        h('button', {
+          class: 'btn primary',
+          type: 'button',
+          dataset: { testid: 'reenviar' },
+          text: 'Reenviar como nueva solicitud',
+          onClick: () => reenviar(sol),
+        }),
+      );
+    } else {
+      const falta = Math.max(200, waitTooLongMs() - (Date.now() - Date.parse(sol.creada)));
+      clearTimeout(ui.waitTimer);
+      ui.waitTimer = setTimeout(() => render(), falta);
+    }
+    root.append(card);
+    return;
+  }
+  if (resp.estado === 'error') {
+    root.append(
+      h(
+        'section',
+        { class: 'card stack', dataset: { testid: 'error-pincelin' } },
+        h('h1', { text: 'Pincelín no ha podido terminar' }),
+        h('p', { text: resp.mensaje }),
+        h('button', { class: 'btn primary', type: 'button', text: 'Reenviar como nueva solicitud', onClick: () => reenviar(sol) }),
+        h('button', { class: 'btn', type: 'button', text: 'Volver al inicio', onClick: () => go('/') }),
+      ),
+    );
+    return;
+  }
+  if (resp.tipo === 'pinturas') {
+    go(`/revision/${id}`);
+    return;
+  }
+  if (sol.proyecto_id) go(`/resultado/${sol.proyecto_id}`);
+}
+
+async function reenviar(sol) {
+  const copy = { ...sol, id: makeId('sol'), creada: nowIso() };
+  if (copy.tipo === 'guia' && copy.proyecto_id && state.proyectos[copy.proyecto_id]) {
+    const p = { ...state.proyectos[copy.proyecto_id], solicitud_actual: copy.id };
+    saveProyectoLocal(p);
+  }
+  await uploadSolicitud(copy);
+  go(`/espera/${copy.id}`);
+}
+
+function renderRevision(root, id) {
+  const resp = state.respuestas[id];
+  if (!resp || resp.tipo !== 'pinturas' || resp.estado !== 'ok') {
+    go(`/espera/${id}`);
+    return;
+  }
+  if (!ui.review || ui.review.id !== id) {
+    ui.review = {
+      id,
+      items: (resp.pinturas || []).map((p, i) => ({
+        key: `r${i}`,
+        keep: true,
+        nombre: p.nombre || '',
+        marca: p.marca || '',
+        color: p.color,
+        tipo: p.tipo,
+        confianza: p.confianza,
+        duda: p.duda || '',
+        duplicada_de: p.duplicada_de || '',
+        duplicadaDe: p.duplicada_de || '',
+      })),
+    };
+  }
+  const orden = { baja: 0, media: 1, alta: 2 };
+  ui.review.items.sort((a, b) => (orden[a.confianza] ?? 9) - (orden[b.confianza] ?? 9));
+  const box = h('section', { class: 'card stack', dataset: { testid: 'revision-pinturas' } },
+    h('h1', { text: 'Revisa la clasificación' }),
+    h('p', { text: 'Las dudosas van primero. Toca una fila para corregirla, e indica si se incluye o se descarta.' }),
+  );
+  for (const item of ui.review.items) {
+    const dup = possibleDuplicate(item, state.inventario.pinturas);
+    const card = h('div', {
+      class: `review-card ${item.confianza} ${dup ? 'dup' : ''}`,
+      dataset: { testid: `rev-${item.key}` },
+    });
+    card.append(
+      h('button', {
+        class: 'review-row',
+        type: 'button',
+        dataset: { testid: `rev-toggle-${item.key}` },
+        onClick: () => { item.open = !item.open; render(); },
+      },
+        h('div', { class: 'swatch', style: { background: item.color } }),
+        h('div', { class: 'stack' },
+          h('strong', { text: item.nombre || 'Sin nombre' }),
+          h('span', { class: 'muted', text: ETIQUETAS_TIPO[item.tipo] || item.tipo }),
+        ),
+        h('span', {
+          class: `badge ${item.confianza === 'alta' ? 'ok' : item.confianza === 'media' ? 'warn' : 'bad'}`,
+          text: `Confianza ${item.confianza}`,
+        }),
+      ),
+    );
+    if (item.confianza !== 'alta') {
+      card.append(h('p', { class: 'help', text: item.duda || 'Pincelín no está seguro de esta pintura. Revísala con calma.' }));
+    }
+    if (dup) {
+      card.append(h('p', { class: 'banner error', text: `Posible duplicado de «${dup.nombre}».` }));
+    }
+    card.append(
+      h('div', { class: 'btn-row' },
+        h('button', {
+          class: item.keep ? 'btn primary keep-toggle' : 'btn keep-toggle',
+          type: 'button',
+          dataset: { testid: `rev-keep-${item.key}` },
+          text: item.keep ? 'Incluida' : 'Descartada',
+          onClick: () => { item.keep = !item.keep; render(); },
+        }),
+      ),
+    );
+    if (item.open) {
+      card.append(
+        h('div', { class: 'review-edit' },
+          field('Nombre', item.nombre, (v) => { item.nombre = v; }),
+          field('Marca', item.marca, (v) => { item.marca = v; }),
+          h('label', { class: 'field' }, 'Color', h('input', { type: 'color', value: item.color, onInput: (e) => { item.color = e.target.value; } })),
+          h('label', { class: 'field' }, 'Tipo', tipoSelect(item.tipo, (v) => { item.tipo = v; })),
+        ),
+      );
+    }
+    box.append(card);
+  }
+  box.append(
+    h('button', {
+      class: 'btn primary block',
+      type: 'button',
+      dataset: { testid: 'guardar-revision' },
+      text: 'Guardar las pinturas confirmadas',
+      onClick: () => {
+        const pinturas = [...state.inventario.pinturas];
+        for (const item of ui.review.items) {
+          if (!item.keep) continue;
+          const nuevo = {
+            id: makeId('pintura'),
+            nombre: item.nombre.trim() || 'Pintura sin nombre',
+            color: item.color,
+            tipo: item.tipo,
+          };
+          if (item.marca.trim()) nuevo.marca = item.marca.trim();
+          pinturas.push(nuevo);
+        }
+        saveInventarioLocal(pinturas);
+        ui.review = null;
+        go('/inventario');
+      },
+    }),
+  );
+  root.append(header('Clasificación', 'Confirma antes de guardar'), ...banners(), box);
+}
+
+function emptyProjectDraft() {
+  return {
+    kind: 'proyecto',
+    nombre: '',
+    frontal: null,
+    trasera: null,
+    descripcion: '',
+    colores: [],
+    pide_propuesta: false,
+    foco: null,
+    marcas: [],
+    notas: '',
+    luz: { azimut: 45, elevacion: 45, atajo: 'tres_cuartos', temperatura: 'neutra' },
+    step: 1,
+    vista: 'frontal',
+    marcaTexto: '',
+    colorDraft: { rol: 'dominante', color: '#2f5d50', donde: '', from: 'selector' },
+  };
+}
+
+function persistDraft() {
+  if (!ui.draft || ui.draft.kind !== 'proyecto') return;
+  const { frontal, trasera, frontalUrl, traseraUrl, ...rest } = ui.draft;
+  try { sessionStorage.setItem('miniaturas.draft', JSON.stringify(rest)); } catch { /* ignore */ }
+}
+
+function restoreDraftText() {
+  if (ui.draft?.kind === 'proyecto') return;
+  try {
+    const raw = sessionStorage.getItem('miniaturas.draft');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    ui.draft = { ...emptyProjectDraft(), ...saved, frontal: ui.draft?.frontal || null, trasera: ui.draft?.trasera || null, frontalUrl: ui.draft?.frontalUrl, traseraUrl: ui.draft?.traseraUrl };
+  } catch { /* ignore */ }
+}
+
+async function renderNuevo(root) {
+  restoreDraftText();
+  if (!ui.draft || ui.draft.kind !== 'proyecto') ui.draft = emptyProjectDraft();
+  const d = ui.draft;
+  if (!d.step) d.step = 1;
+  persistDraft();
+  root.append(header('Nuevo proyecto', `Paso ${d.step} de 4`), ...banners());
+  root.append(h('div', { class: 'stepper', dataset: { testid: 'proyecto-pasos' } },
+    h('span', { class: d.step === 1 ? 'on' : '', text: 'Fotos' }),
+    h('span', { class: d.step === 2 ? 'on' : '', text: 'Esquema' }),
+    h('span', { class: d.step === 3 ? 'on' : '', text: 'Luz' }),
+    h('span', { class: d.step === 4 ? 'on' : '', text: 'Notas' }),
+  ));
+
+  const fotos = h('section', { class: 'card stack' },
+    h('h1', { text: '1. Nombre y fotos' }),
+    h('label', { class: 'field' }, 'Nombre del proyecto', h('input', {
+    type: 'text',
+    dataset: { testid: 'nombre-proyecto' },
+    value: d.nombre,
+    onInput: (e) => { d.nombre = e.target.value; },
+  })),
+    h('p', { text: 'Haz una foto frontal con luz neutra. La trasera es opcional, pero ayuda a Pincelín.' }),
+    h('label', { class: 'field' }, 'Foto frontal (obligatoria)', h('input', {
+      type: 'file', accept: 'image/*', capture: 'environment', dataset: { testid: 'foto-frontal' },
+      onChange: async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        d.frontal = await processPhoto(file);
+        d.frontalUrl = URL.createObjectURL(d.frontal);
+        render();
+      },
+    })),
+    d.frontalUrl ? photoStage({
+      url: d.frontalUrl,
+      vista: 'frontal',
+      foco: d.foco,
+      marcas: d.marcas,
+      onTap: (punto) => onProjectPhotoTap(d, 'frontal', punto),
+      editableHint: 'Toca la foto para marcar el punto focal o una nota.',
+    }) : null,
+    h('label', { class: 'field' }, 'Foto trasera (opcional)', h('input', {
+      type: 'file', accept: 'image/*', capture: 'environment', dataset: { testid: 'foto-trasera' },
+      onChange: async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        d.trasera = await processPhoto(file);
+        d.traseraUrl = URL.createObjectURL(d.trasera);
+        render();
+      },
+    })),
+    d.traseraUrl ? photoStage({
+      url: d.traseraUrl,
+      vista: 'trasera',
+      foco: d.foco,
+      marcas: d.marcas,
+      onTap: (punto) => onProjectPhotoTap(d, 'trasera', punto),
+    }) : null,
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn', type: 'button', text: 'Siguiente toque: punto focal', onClick: () => { d.tapMode = 'foco'; render(); } }),
+      h('button', { class: 'btn', type: 'button', text: 'Siguiente toque: nota anclada', onClick: () => { d.tapMode = 'marca'; render(); } }),
+    ),
+    h('p', { class: 'help', text: d.tapMode === 'marca' ? 'Escribe la nota y toca la foto donde va.' : 'Toca la foto para colocar el punto focal.' }),
+    d.tapMode === 'marca' ? field('Texto de la nota', d.marcaTexto, (v) => { d.marcaTexto = v; }) : null,
+    d.foco ? h('p', { text: `Punto focal en la vista ${d.foco.vista}.` }) : null,
+    ...d.marcas.map((m, i) => h('div', { class: 'row' },
+      h('span', { text: `${m.texto} (${m.vista})` }),
+      h('button', { class: 'btn', type: 'button', text: 'Quitar', onClick: () => { d.marcas.splice(i, 1); render(); } }),
+    )),
+  );
+
+  const esquema = h('section', { class: 'card stack' },
+    h('h1', { text: '2. Esquema de color' }),
+    h('label', { class: 'field' }, 'Descríbelo con texto (opcional)', h('textarea', {
+      dataset: { testid: 'esquema-texto' },
+      value: d.descripcion,
+      onInput: (e) => { d.descripcion = e.target.value; },
+    })),
+    h('button', {
+      class: d.pide_propuesta ? 'btn primary' : 'btn',
+      type: 'button',
+      dataset: { testid: 'pide-propuesta' },
+      text: d.pide_propuesta ? 'Pincelín propondrá el esquema' : 'Pedir a Pincelín que proponga el esquema',
+      onClick: () => { d.pide_propuesta = !d.pide_propuesta; render(); },
+    }),
+    h('p', { class: 'help', text: 'O elige colores de tu inventario o del selector, con una nota de dónde va cada uno.' }),
+    h('div', { class: 'row' },
+      ...state.inventario.pinturas.map((p) => h('button', {
+        class: 'swatch-btn',
+        type: 'button',
+        title: p.nombre,
+        style: { background: p.color },
+        onClick: () => {
+          d.colores.push({ rol: d.colorDraft.rol, color: p.color, donde: d.colorDraft.donde });
+          render();
+        },
+      })),
+    ),
+    h('label', { class: 'field' }, 'Rol', (() => {
+      const sel = h('select', { onChange: (e) => { d.colorDraft.rol = e.target.value; } });
+      for (const r of ['dominante', 'secundario', 'acento', 'otro']) sel.append(h('option', { value: r, text: ETIQUETAS_ROL[r] }));
+      sel.value = d.colorDraft.rol;
+      return sel;
+    })()),
+    h('label', { class: 'field' }, 'Selector de color', h('input', {
+      type: 'color', value: d.colorDraft.color, onInput: (e) => { d.colorDraft.color = e.target.value; },
+    })),
+    field('Dónde va (opcional)', d.colorDraft.donde, (v) => { d.colorDraft.donde = v; }),
+    h('button', {
+      class: 'btn',
+      type: 'button',
+      text: 'Añadir este color',
+      onClick: () => {
+        d.colores.push({ rol: d.colorDraft.rol, color: d.colorDraft.color, donde: d.colorDraft.donde });
+        render();
+      },
+    }),
+    ...d.colores.map((c, i) => h('div', { class: 'row' },
+      h('div', { class: 'swatch', style: { background: c.color } }),
+      h('span', { text: `${ETIQUETAS_ROL[c.rol]} ${c.donde ? `· ${c.donde}` : ''}` }),
+      h('button', { class: 'btn', type: 'button', text: 'Quitar', onClick: () => { d.colores.splice(i, 1); render(); } }),
+    )),
+  );
+
+  if (d.step === 1) root.append(fotos);
+  if (d.step === 2) root.append(esquema);
+  if (d.step === 3) root.append(renderLuzCard(d));
+  if (d.step === 4) root.append(notasGuiaCard(d));
+  root.append(h('section', { class: 'card stack' },
+    h('div', { class: 'btn-row' },
+      d.step > 1 ? h('button', { class: 'btn', type: 'button', dataset: { testid: 'paso-proyecto-atras' }, text: 'Atrás', onClick: () => { d.step -= 1; persistDraft(); render(); } }) : null,
+      d.step < 4 ? h('button', {
+        class: 'btn primary',
+        type: 'button',
+        dataset: { testid: 'paso-proyecto-siguiente' },
+        disabled: d.step === 1 && (!d.nombre.trim() || !d.frontal),
+        text: 'Continuar',
+        onClick: () => { d.step += 1; persistDraft(); render(); },
+      }) : h('button', {
+        class: 'btn primary',
+        type: 'button',
+        dataset: { testid: 'enviar-guia' },
+        disabled: !d.nombre.trim() || !d.frontal,
+        text: 'Enviar a Pincelín',
+        onClick: () => enviarGuia(),
+      }),
+    ),
+  ));
+}
+
+function onProjectPhotoTap(d, vista, punto) {
+  if (d.tapMode === 'marca') {
+    const texto = (d.marcaTexto || '').trim();
+    if (!texto) {
+      ui.error = 'Escribe el texto de la nota antes de tocar la foto.';
+      render();
+      return;
+    }
+    d.marcas.push({ vista, punto, texto });
+  } else {
+    d.foco = { vista, punto };
+  }
+  ui.error = '';
+  render();
+}
+
+function notasGuiaCard(d) {
+  return h('section', { class: 'card stack', dataset: { testid: 'notas-guia' } },
+    h('h1', { text: '4. Notas para Pincelín' }),
+    h('label', { class: 'field' }, 'Notas de la solicitud', h('textarea', {
+      dataset: { testid: 'notas-guia-input' },
+      value: d.notas,
+      onInput: (e) => { d.notas = e.target.value; },
+    })),
+    h('p', {
+      class: 'help',
+      dataset: { testid: 'notas-guia-ayuda' },
+      text: 'Di si es tropa o pieza de vitrina y qué ambientación buscas.',
+    }),
+  );
+}
+
+function renderLuzCard(d) {
+  const vista = d.vista || 'frontal';
+  const url = vista === 'trasera' ? d.traseraUrl : d.frontalUrl;
+  const card = h('section', { class: 'card stack', dataset: { testid: 'luz-card' } },
+    h('h1', { text: '3. Luz' }),
+    h('p', { text: 'Elige de dónde viene la luz. La previsualización es aproximada y sirve para orientar luces y sombras.' }),
+    h('div', { class: 'luz-layout' },
+      h('div', { class: 'stack' },
+        viewToggle(vista, Boolean(d.traseraUrl), (v) => { d.vista = v; render(); }),
+        url ? photoStage({ url, vista, luz: d.luz, foco: d.foco, marcas: d.marcas, mode: 'luz' }) : h('p', { class: 'muted', text: 'Añade la foto frontal para ver la luz.' }),
+        h('p', { class: 'banner', dataset: { testid: 'luz-aprox' }, text: 'Previsualización aproximada. El punto dorado marca de dónde viene la luz.' }),
+      ),
+      h('div', { class: 'luz-controls' },
+        h('div', { class: 'btn-row' },
+          h('button', { class: d.luz.atajo === 'cenital' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-cenital' }, text: 'Cenital', onClick: () => { Object.assign(d.luz, ATAJOS.cenital); persistDraft(); render(); } }),
+          h('button', { class: d.luz.atajo === 'tres_cuartos' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-tres' }, text: 'Tres cuartos', onClick: () => { Object.assign(d.luz, ATAJOS.tres_cuartos); persistDraft(); render(); } }),
+          h('button', { class: d.luz.atajo === 'lateral' ? 'btn atajo selected' : 'btn atajo', type: 'button', dataset: { testid: 'atajo-lateral' }, text: 'Lateral', onClick: () => { Object.assign(d.luz, ATAJOS.lateral); persistDraft(); render(); } }),
+        ),
+        h('p', { class: 'help', text: 'Toca una dirección. En la foto trasera, izquierda y derecha se invierten.' }),
+        h('div', { class: 'light-ring' },
+          dirBtn('Arriba izq.', 315, d), dirBtn('Arriba', 0, d), dirBtn('Arriba der.', 45, d),
+          dirBtn('Izquierda', 270, d), h('div'), dirBtn('Derecha', 90, d),
+          dirBtn('Abajo izq.', 225, d), dirBtn('Detrás', 180, d), dirBtn('Abajo der.', 135, d),
+        ),
+        h('label', { class: 'field' }, `Elevación: ${d.luz.elevacion}°`, h('input', {
+          type: 'range', min: '0', max: '90', value: String(d.luz.elevacion),
+          onInput: (e) => { d.luz.elevacion = Number(e.target.value); delete d.luz.atajo; persistDraft(); render(); },
+        })),
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn', type: 'button', text: 'Menos elevación', onClick: () => { d.luz.elevacion = Math.max(0, d.luz.elevacion - 10); delete d.luz.atajo; persistDraft(); render(); } }),
+          h('button', { class: 'btn', type: 'button', text: 'Más elevación', onClick: () => { d.luz.elevacion = Math.min(90, d.luz.elevacion + 10); delete d.luz.atajo; persistDraft(); render(); } }),
+        ),
+        h('div', { class: 'btn-row' },
+          tempBtn('Cálida', 'calida', d),
+          tempBtn('Neutra', 'neutra', d),
+          tempBtn('Fría', 'fria', d),
+        ),
+      ),
+    ),
+  );
+  return card;
+}
+
+function dirBtn(label, azimut, d) {
+  return h('button', {
+    class: 'btn',
+    type: 'button',
+    text: label,
+    onClick: () => {
+      d.luz.azimut = azimut;
+      delete d.luz.atajo;
+      render();
+    },
+  });
+}
+
+function tempBtn(label, value, d) {
+  return h('button', {
+    class: d.luz.temperatura === value ? 'btn primary' : 'btn',
+    type: 'button',
+    text: label,
+    onClick: () => { d.luz.temperatura = value; render(); },
+  });
+}
+
+async function enviarGuia() {
+  const d = ui.draft;
+  ui.error = '';
+  ui.busy = 'Subiendo las fotos y la solicitud…';
+  render();
+  try {
+    const proyectoId = makeId('proy');
+    const frontalId = makeId('foto');
+    const frontalPath = fotoPath(frontalId);
+    await uploadFotoThen(frontalPath, d.frontal);
+    const fotos = { frontal: frontalPath };
+    if (d.trasera) {
+      const traseraPath = fotoPath(makeId('foto'));
+      await uploadFotoThen(traseraPath, d.trasera);
+      fotos.trasera = traseraPath;
+    }
+    const solId = makeId('sol');
+    const esquema = {
+      colores: d.colores.map((c) => {
+        const item = { rol: c.rol, color: c.color };
+        if (c.donde?.trim()) item.donde = c.donde.trim();
+        return item;
+      }),
+      pide_propuesta: Boolean(d.pide_propuesta),
+    };
+    if (d.descripcion.trim()) esquema.descripcion = d.descripcion.trim();
+    const sol = {
+      schema_version: SCHEMA_VERSION,
+      id: solId,
+      tipo: 'guia',
+      creada: nowIso(),
+      inventario: state.inventario.pinturas,
+      proyecto_id: proyectoId,
+      nombre: d.nombre.trim(),
+      fotos,
+      esquema,
+      luz: { ...d.luz },
+    };
+    if (d.foco) sol.foco = d.foco;
+    if (d.marcas.length) sol.marcas = d.marcas;
+    if (d.notas.trim()) sol.notas = d.notas.trim();
+    const proyecto = {
+      schema_version: SCHEMA_VERSION,
+      id: proyectoId,
+      nombre: d.nombre.trim(),
+      creado: nowIso(),
+      actualizado: nowIso(),
+      fotos,
+      solicitud_actual: solId,
+      pasos_hechos: [],
+    };
+    saveProyectoLocal(proyecto);
+    if (!state.demo) await flushSync();
+    await uploadSolicitud(sol);
+    ui.busy = '';
+    ui.draft = null;
+    try { sessionStorage.removeItem('miniaturas.draft'); } catch { /* ignore */ }
+    go(`/espera/${solId}`);
+  } catch (err) {
+    ui.busy = '';
+    ui.error = err.message;
+    render();
+  }
+}
+
+async function renderResultado(root, id) {
+  const proyecto = state.proyectos[id];
+  if (!proyecto) {
+    root.append(header('Proyecto'), h('p', { text: 'No se encuentra el proyecto.' }));
+    return;
+  }
+  await loadProjectPhotos(proyecto);
+  const sol = proyecto.solicitud_actual ? state.solicitudes[proyecto.solicitud_actual] : null;
+  const resp = proyecto.solicitud_actual ? state.respuestas[proyecto.solicitud_actual] : null;
+  if (sol && !resp) {
+    go(`/espera/${sol.id}`);
+    return;
+  }
+  if (resp?.estado === 'error') {
+    go(`/espera/${sol.id}`);
+    return;
+  }
+  const guia = currentGuia(proyecto);
+  if (!guia) {
+    root.append(header(proyecto.nombre), ...banners(), h('p', { text: 'Todavía no hay guía para este proyecto.' }));
+    return;
+  }
+  const zonas = zonasConAjustes(guia.zonas, proyecto.ajustes_zonas);
+  const vista = ui.vista;
+  const url = fotoUrl(vista === 'trasera' && proyecto.fotos.trasera ? proyecto.fotos.trasera : proyecto.fotos.frontal);
+  const vistaReal = vista === 'trasera' && proyecto.fotos.trasera ? 'trasera' : 'frontal';
+
+  root.append(
+    header(proyecto.nombre, 'Resultado de Pincelín'),
+    ...banners(),
+    h('div', { class: 'split' },
+    h('section', { class: 'card stack' },
+      h('h2', { text: 'Fotos, zonas, foco y mapa de luz' }),
+      viewToggle(vistaReal, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
+      photoStage({
+        url,
+        vista: vistaReal,
+        zonas,
+        foco: guia.foco,
+        luces: guia.mapa_luz.luces,
+        sombras: guia.mapa_luz.sombras,
+        mode: 'result',
+        onTap: ui.zoneEdit ? (punto) => applyZoneTap(proyecto, guia, punto, vistaReal) : null,
+        editableHint: ui.zoneEdit ? 'Toca para colocar el punto o el centro seleccionado.' : '',
+      }),
+      h('p', { class: 'help', text: guia.mapa_luz.nota }),
+      guia.foco ? h('p', { text: guia.foco.explicacion }) : null,
+      h('button', { class: 'btn', type: 'button', text: 'Ampliar foto', onClick: () => { ui.zoom = true; render(); } }),
+    ),
+    h('section', { class: 'card stack', dataset: { testid: 'resultado' } },
+      h('h1', { text: 'Resumen' }),
+      h('p', { text: guia.resumen }),
+      h('h2', { text: 'Esquema' }),
+      h('p', { text: guia.esquema.explicacion }),
+      ...guia.esquema.colores.map((c) => h('div', { class: 'row' },
+        h('div', { class: 'swatch', style: { background: c.color } }),
+        h('span', { text: `${ETIQUETAS_ROL[c.rol]} · ${c.nombre}${c.donde ? ` · ${c.donde}` : ''}` }),
+      )),
+      guia.avisos.length ? h('h2', { text: 'Pinturas que faltan' }) : null,
+      ...guia.avisos.map((a) => h('div', { class: 'banner error' },
+        h('strong', { text: a.falta }),
+        h('p', { text: a.alternativa ? `Alternativa: ${a.alternativa}` : 'Sin alternativa indicada.' }),
+      )),
+    ),
+    ),
+    renderZonasEditor(proyecto, guia, zonas),
+    h('section', { class: 'card stack' },
+      h('h2', { text: 'Pedir una revisión' }),
+      h('label', { class: 'field' }, 'Qué quieres cambiar', h('textarea', {
+        dataset: { testid: 'revision-texto' },
+        value: ui.revisionText,
+        onInput: (e) => { ui.revisionText = e.target.value; },
+      })),
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        dataset: { testid: 'pedir-revision' },
+        text: 'Enviar revisión a Pincelín',
+        onClick: () => pedirRevision(proyecto, guia, zonas),
+      }),
+      h('button', {
+        class: 'btn forest block',
+        type: 'button',
+        dataset: { testid: 'abrir-guia' },
+        text: 'Abrir la guía paso a paso',
+        onClick: () => { ui.guideIndex = 0; go(`/guia/${proyecto.id}`); },
+      }),
+      h('button', {
+        class: 'btn',
+        type: 'button',
+        text: proyecto.archivado ? 'Desarchivar' : 'Archivar proyecto',
+        onClick: () => {
+          const next = { ...proyecto, archivado: !proyecto.archivado };
+          if (!next.archivado) delete next.archivado;
+          saveProyectoLocal(next);
+          go('/');
+        },
+      }),
+    ),
+  );
+
+  if (ui.zoom) {
+    root.append(h('div', { class: 'zoom-layer', onClick: () => { ui.zoom = false; render(); } },
+      photoStage({ url, vista: vistaReal, zonas, foco: guia.foco, luces: guia.mapa_luz.luces, sombras: guia.mapa_luz.sombras }),
+      h('button', { class: 'btn primary', type: 'button', text: 'Cerrar', onClick: () => { ui.zoom = false; render(); } }),
+    ));
+  }
+}
+
+function renderZonasEditor(proyecto, guia, zonas) {
+  const card = h('section', { class: 'card stack', dataset: { testid: 'zonas-editor' } },
+    h('h2', { text: 'Zonas' }),
+    h('p', { class: 'help', text: 'Puedes renombrar una zona y retocar su forma con toques y botones, sin arrastrar.' }),
+  );
+  for (const zona of zonas) {
+    const row = h('div', { class: 'card stack' },
+      h('label', { class: 'field' }, 'Nombre', h('input', {
+        type: 'text',
+        value: zona.nombre,
+        dataset: { testid: `zona-nombre-${zona.id}` },
+        onChange: (e) => renameZona(proyecto, zona, e.target.value),
+      })),
+      h('p', { class: 'muted', text: ETIQUETAS_MATERIAL[zona.material] || zona.material }),
+      h('button', {
+        class: ui.zoneEdit?.zonaId === zona.id ? 'btn primary' : 'btn',
+        type: 'button',
+        dataset: { testid: `zona-retocar-${zona.id}` },
+        text: 'Retocar forma',
+        onClick: () => {
+          ui.zoneEdit = { zonaId: zona.id, mode: 'centro' };
+          render();
+        },
+      }),
+    );
+    if (ui.zoneEdit?.zonaId === zona.id) {
+      row.append(
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn', type: 'button', text: 'Tocar para mover centro', onClick: () => { ui.zoneEdit.mode = 'centro'; } }),
+          h('button', { class: 'btn', type: 'button', dataset: { testid: 'zona-mas-ancha' }, text: 'Más ancha', onClick: () => nudgeZona(proyecto, zona, { rx: 0.02 }) }),
+          h('button', { class: 'btn', type: 'button', text: 'Más estrecha', onClick: () => nudgeZona(proyecto, zona, { rx: -0.02 }) }),
+          h('button', { class: 'btn', type: 'button', text: 'Más alta', onClick: () => nudgeZona(proyecto, zona, { ry: 0.02 }) }),
+          h('button', { class: 'btn', type: 'button', text: 'Más baja', onClick: () => nudgeZona(proyecto, zona, { ry: -0.02 }) }),
+        ),
+      );
+    }
+    card.append(row);
+  }
+  return card;
+}
+
+function renameZona(proyecto, zona, nombre) {
+  const ajustes = { ...(proyecto.ajustes_zonas || {}) };
+  ajustes[zona.id] = { ...(ajustes[zona.id] || {}), nombre: nombre.trim() || zona.nombre, formas: ajustes[zona.id]?.formas || zona.formas };
+  saveProyectoLocal({ ...proyecto, ajustes_zonas: ajustes });
+}
+
+function nudgeZona(proyecto, zona, delta) {
+  const formas = (zona.formas || []).map((f) => {
+    if (f.tipo !== 'elipse') return f;
+    return {
+      ...f,
+      rx: Math.min(0.5, Math.max(0.03, f.rx + (delta.rx || 0))),
+      ry: Math.min(0.5, Math.max(0.03, f.ry + (delta.ry || 0))),
+    };
+  });
+  const ajustes = { ...(proyecto.ajustes_zonas || {}) };
+  ajustes[zona.id] = { ...(ajustes[zona.id] || {}), nombre: zona.nombre, formas };
+  saveProyectoLocal({ ...proyecto, ajustes_zonas: ajustes });
+}
+
+function applyZoneTap(proyecto, guia, punto, vista) {
+  if (!ui.zoneEdit) return;
+  const zonas = zonasConAjustes(guia.zonas, proyecto.ajustes_zonas);
+  const zona = zonas.find((z) => z.id === ui.zoneEdit.zonaId);
+  if (!zona) return;
+  const formas = (zona.formas || []).map((f) => {
+    if (f.vista !== vista) return f;
+    if (f.tipo === 'elipse') return { ...f, cx: punto[0], cy: punto[1] };
+    return f;
+  });
+  const ajustes = { ...(proyecto.ajustes_zonas || {}) };
+  ajustes[zona.id] = { ...(ajustes[zona.id] || {}), nombre: zona.nombre, formas };
+  saveProyectoLocal({ ...proyecto, ajustes_zonas: ajustes });
+}
+
+async function pedirRevision(proyecto, guia, zonas) {
+  const cambios = (ui.revisionText || '').trim();
+  if (!cambios) {
+    ui.error = 'Escribe qué quieres cambiar.';
+    render();
+    return;
+  }
+  const prev = state.solicitudes[proyecto.solicitud_actual];
+  const sol = {
+    ...(prev || {}),
+    schema_version: SCHEMA_VERSION,
+    id: makeId('sol'),
+    tipo: 'guia',
+    creada: nowIso(),
+    inventario: state.inventario.pinturas,
+    proyecto_id: proyecto.id,
+    nombre: proyecto.nombre,
+    fotos: proyecto.fotos,
+    esquema: prev?.esquema || { colores: [], pide_propuesta: true },
+    luz: prev?.luz || { azimut: 45, elevacion: 45, temperatura: 'neutra' },
+    revision_de: proyecto.solicitud_actual,
+    cambios,
+    zonas_corregidas: zonas,
+  };
+  if (prev?.foco) sol.foco = prev.foco;
+  if (prev?.marcas) sol.marcas = prev.marcas;
+  if (prev?.notas) sol.notas = prev.notas;
+  saveProyectoLocal({ ...proyecto, solicitud_actual: sol.id });
+  await uploadSolicitud(sol);
+  ui.revisionText = '';
+  go(`/espera/${sol.id}`);
+}
+
+async function renderGuia(root, id) {
+  const proyecto = state.proyectos[id];
+  const guia = currentGuia(proyecto);
+  if (!proyecto || !guia) {
+    root.append(header('Guía'), h('p', { text: 'No hay guía descargada para este proyecto.' }));
+    return;
+  }
+  await loadProjectPhotos(proyecto);
+  await requestWake();
+  const pasos = guia.pasos;
+  if (ui.guideIndex >= pasos.length) ui.guideIndex = pasos.length - 1;
+  if (ui.guideIndex < 0) ui.guideIndex = 0;
+  const paso = pasos[ui.guideIndex];
+  const zonas = zonasConAjustes(guia.zonas, proyecto.ajustes_zonas);
+  const vista = ui.vista === 'trasera' && proyecto.fotos.trasera ? 'trasera' : 'frontal';
+  const url = fotoUrl(vista === 'trasera' ? proyecto.fotos.trasera : proyecto.fotos.frontal);
+  const hecho = (proyecto.pasos_hechos || []).includes(paso.id);
+
+  root.append(
+    header(proyecto.nombre, `Paso ${ui.guideIndex + 1} de ${pasos.length}`),
+    ...banners(),
+    h('section', { class: 'guia-shell', dataset: { testid: 'guia-paso' } },
+      h('div', { class: 'split' },
+        h('div', { class: 'card stack' },
+          viewToggle(vista, Boolean(proyecto.fotos.trasera), (v) => { ui.vista = v; render(); }),
+          photoStage({
+            url,
+            vista,
+            zonas,
+            highlightZonas: paso.zonas,
+            luces: guia.mapa_luz.luces,
+            sombras: guia.mapa_luz.sombras,
+            resaltar: paso.resaltar || null,
+            foco: guia.foco,
+            mode: 'guide',
+          }),
+          h('button', { class: 'btn', type: 'button', text: 'Ampliar foto', onClick: () => { ui.zoom = true; render(); } }),
+        ),
+        h('div', { class: 'card stack' },
+          h('span', { class: 'badge', text: ETIQUETAS_FASE[paso.fase] || paso.fase }),
+          h('h1', { text: paso.titulo }),
+          h('h2', { text: 'Pinturas' }),
+          ...renderPasoPinturas(paso, state.solicitudes[proyecto.solicitud_actual]?.inventario || state.inventario.pinturas),
+          infoBlock('Dónde', paso.donde),
+          infoBlock('Cómo', paso.como),
+          infoBlock('Para qué', paso.para_que),
+          infoBlock('Error típico', paso.error_tipico),
+          infoBlock('Arreglo', paso.arreglo),
+          infoBlock('Cuándo parar', paso.cuando_parar),
+          h('p', { class: 'help', text: ui.wakeMsg }),
+          h('button', { class: 'btn block', type: 'button', dataset: { testid: 'indice-pasos' }, text: 'Índice de pasos', onClick: () => { ui.showIndex = !ui.showIndex; render(); } }),
+          h('button', { class: 'btn block', type: 'button', text: 'Volver al resultado', onClick: () => go(`/resultado/${proyecto.id}`) }),
+        ),
+      ),
+      h('div', { class: 'guide-dock' },
+        h('button', { class: 'btn', type: 'button', dataset: { testid: 'paso-anterior' }, text: 'Anterior', disabled: ui.guideIndex === 0, onClick: () => { ui.guideIndex -= 1; render(); } }),
+        h('button', {
+          class: hecho ? 'btn forest' : 'btn primary',
+          type: 'button',
+          dataset: { testid: 'marcar-hecho' },
+          text: hecho ? 'Hecho' : 'Marcar hecho',
+          onClick: () => {
+            const set = new Set(proyecto.pasos_hechos || []);
+            if (set.has(paso.id)) set.delete(paso.id);
+            else set.add(paso.id);
+            saveProyectoLocal({ ...proyecto, pasos_hechos: [...set] });
+          },
+        }),
+        h('button', { class: 'btn', type: 'button', dataset: { testid: 'paso-siguiente' }, text: 'Siguiente', disabled: ui.guideIndex >= pasos.length - 1, onClick: () => { ui.guideIndex += 1; render(); } }),
+      ),
+    ),
+  );
+
+  if (ui.showIndex) {
+    const idx = h('section', { class: 'card step-index' }, h('h2', { text: 'Índice' }));
+    pasos.forEach((p, i) => {
+      const done = (proyecto.pasos_hechos || []).includes(p.id);
+      idx.append(h('button', {
+        class: 'step-item',
+        type: 'button',
+        text: `${i + 1}. ${p.titulo}${done ? ' · hecho' : ''}`,
+        onClick: () => { ui.guideIndex = i; ui.showIndex = false; render(); },
+      }));
+    });
+    root.append(idx);
+  }
+
+  if (ui.zoom) {
+    root.append(h('div', { class: 'zoom-layer' },
+      photoStage({
+        url, vista, zonas, highlightZonas: paso.zonas, dimOthers: true,
+        luces: guia.mapa_luz.luces, sombras: guia.mapa_luz.sombras, resaltar: paso.resaltar || null,
+      }),
+      h('button', { class: 'btn primary', type: 'button', text: 'Cerrar', onClick: () => { ui.zoom = false; render(); } }),
+    ));
+  }
+}
+
+function renderPasoPinturas(paso, inventario) {
+  if (!paso.pinturas.length) {
+    return [h('p', { class: 'muted', text: 'Este paso no usa una pintura concreta de tu inventario.' })];
+  }
+  return paso.pinturas.map((mix) => {
+    if (!mix.partes.length) {
+      return h('div', { class: 'mix missing', dataset: { testid: 'pintura-faltante' } },
+        h('div', { class: 'swatch', style: { background: mix.resultado } }),
+        h('div', { class: 'stack' },
+          h('span', { class: 'badge miss', text: 'Pintura que falta' }),
+          h('strong', { text: `Color objetivo ${mix.resultado}` }),
+          h('span', { text: mix.nota }),
+        ),
+      );
+    }
+    const mezcla = mix.partes.length > 1;
+    const ratio = mezcla ? mix.partes.map((parte) => String(parte.proporcion)).join(' : ') : '';
+    const parts = mix.partes.map((parte) => {
+      const p = paintById(parte.pintura_id, inventario);
+      return h('div', { class: 'row' },
+        h('div', { class: 'swatch', style: { background: p?.color || '#ccc' } }),
+        h('span', { text: p?.nombre || parte.pintura_id }),
+      );
+    });
+    return h('div', { class: 'mix' },
+      mix.resultado ? h('div', { class: 'swatch', style: { background: mix.resultado } }) : null,
+      h('div', { class: 'stack' },
+        ...parts,
+        mezcla ? h('strong', { text: `Mezcla ${ratio}` }) : null,
+        mix.nota ? h('span', { class: 'muted', text: mix.nota }) : null,
+      ),
+    );
+  });
+}
+
+function infoBlock(title, text) {
+  return h('div', { class: 'info-block' }, h('h3', { text: title }), h('p', { text: text || '—' }));
+}
+
+async function requestWake() {
+  if (!('wakeLock' in navigator)) {
+    ui.wakeMsg = 'Este navegador no permite mantener la pantalla encendida.';
+    return;
+  }
+  try {
+    ui.wake = await navigator.wakeLock.request('screen');
+    ui.wakeMsg = 'Pantalla encendida mientras pintas.';
+  } catch {
+    ui.wakeMsg = 'No se ha podido mantener la pantalla encendida.';
+  }
+}
+
+async function releaseWake() {
+  try { await ui.wake?.release(); } catch { /* ignore */ }
+  ui.wake = null;
+}
+
+let rootEl = null;
+let rendering = false;
+let queued = false;
+
+export async function render() {
+  if (!rootEl) return;
+  if (rendering) {
+    queued = true;
+    return;
+  }
+  rendering = true;
+  try {
+    ui.route = parseRoute();
+    clear(rootEl);
+    const shell = h('div', { class: 'app-shell' });
+    rootEl.append(shell);
+    const connected = Boolean(state.token || state.demo);
+    if (!connected) {
+      renderConnect(shell);
+    } else if (ui.route.name === 'inventario' && ui.route.id === 'fotos') {
+      renderFotosBotes(shell);
+    } else if (ui.route.name === 'inventario') {
+      await renderInventario(shell);
+    } else if (ui.route.name === 'nuevo') {
+      await renderNuevo(shell);
+    } else if (ui.route.name === 'espera') {
+      await renderEspera(shell, ui.route.id);
+    } else if (ui.route.name === 'revision') {
+      renderRevision(shell, ui.route.id);
+    } else if (ui.route.name === 'resultado') {
+      await renderResultado(shell, ui.route.id);
+    } else if (ui.route.name === 'guia') {
+      await renderGuia(shell, ui.route.id);
+    } else {
+      await renderHome(shell);
+    }
+    const nav = navBar();
+    if (nav && ui.route.name !== 'guia') rootEl.append(nav);
+    if (ui.route.name !== 'guia') releaseWake();
+  } finally {
+    rendering = false;
+    if (queued) {
+      queued = false;
+      render();
+    }
+  }
+}
+
+export function startApp(root) {
+  rootEl = root;
+  window.addEventListener('hashchange', () => {
+    ui.error = '';
+    render();
+  });
+  subscribe(() => {
+    const active = document.activeElement;
+    const typing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT');
+    if (typing && ui.route.name !== 'espera') return;
+    render();
+  });
+  window.addEventListener('online', () => {
+    scheduleSync();
+    render();
+  });
+  window.addEventListener('offline', () => render());
+  document.addEventListener('visibilitychange', async () => {
+    if (!document.hidden && ui.route.name === 'guia') await requestWake();
+  });
+  render();
+}

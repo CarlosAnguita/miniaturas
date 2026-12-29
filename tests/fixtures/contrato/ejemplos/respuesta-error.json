@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "solicitud_id": "sol-guia-ejemplo",
+  "tipo": "guia",
+  "creada": "2026-03-12T11:10:00+01:00",
+  "estado": "error",
+  "mensaje": "Las fotos están tan oscuras que no se distinguen las zonas de la armadura."
+}
