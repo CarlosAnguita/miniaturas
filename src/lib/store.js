@@ -10,6 +10,7 @@ import {
 } from './contract.js';
 import {
   clearStoredToken,
+  createIdbEnvioStorage,
   getStoredToken,
   isDemoMode,
   kvGet,
@@ -38,6 +39,7 @@ import {
 } from './github.js';
 import { mergeInventario, mergeProyecto } from './merge.js';
 import { blobToBase64 } from './photos.js';
+import { createFotoQueue, ejecutarEnvio, isRetryableSendError } from './photo-queue.js';
 import { nowIso } from './contract.js';
 
 const listeners = new Set();
@@ -65,7 +67,177 @@ export const state = {
   syncError: '',
   lastPull: 0,
   pendingReview: null,
+  pendingFotos: 0,
+  pendingEnvios: [],
+  completedEnvios: [],
 };
+
+const envioQueue = createFotoQueue(createIdbEnvioStorage());
+let fotoFlushTimer = null;
+let fotoFlushChain = Promise.resolve();
+
+function currentMode() {
+  return state.demo ? 'demo' : 'live';
+}
+
+function acceptCurrentMode(item) {
+  return item?.mode === currentMode();
+}
+
+export async function refreshPendingFotos() {
+  try {
+    const items = (await envioQueue.list()).filter(acceptCurrentMode);
+    state.pendingEnvios = items.map((item) => ({
+      id: item.id,
+      tipo: item.solicitud?.tipo || '',
+      nombre: item.proyecto?.nombre || '',
+      fotos: (item.fotos || []).length,
+    }));
+    state.pendingFotos = items.length;
+  } catch {
+    state.pendingEnvios = [];
+    state.pendingFotos = 0;
+  }
+  return state.pendingFotos;
+}
+
+async function putFotoLive(foto) {
+  await rememberFoto(foto.path, foto.blob);
+  if (!state.token) throw new Error('Hace falta conectar este dispositivo para enviar.');
+  const b64 = await blobToBase64(foto.blob);
+  await writeImmutable(state.token, foto.path, b64, `Añade ${foto.path}`);
+}
+
+async function putProyectoLive(proyecto) {
+  const clean = sanitizeProyecto({ ...proyecto, actualizado: nowIso() });
+  if (!clean) throw new Error('El proyecto no es válido.');
+  state.proyectos[clean.id] = clean;
+  if (!state.token) throw new Error('Hace falta conectar este dispositivo para enviar.');
+  const written = await writeJsonWithRetry(
+    state.token,
+    `proyectos/${clean.id}.json`,
+    (remote) => documentoProyecto(mergeProyecto(clean, remote)),
+    { message: `Actualiza proyecto ${clean.id}` },
+  );
+  state.proyectos[clean.id] = sanitizeProyecto(written.json);
+  delete state.dirtyProyectos[clean.id];
+  await persistLocal();
+}
+
+async function putSolicitudLive(solicitud) {
+  const clean = documentoSolicitud(solicitud);
+  if (!clean) throw new Error('La solicitud no cumple el contrato.');
+  if (!state.token) throw new Error('Hace falta conectar este dispositivo para enviar.');
+  const json = `${JSON.stringify(clean, null, 2)}\n`;
+  const b64 = encodeBase64(new TextEncoder().encode(json));
+  await writeImmutable(state.token, `solicitudes/${clean.id}.json`, b64, `Solicitud ${clean.id}`);
+  state.solicitudes[clean.id] = clean;
+  await persistLocal();
+  startPolling();
+}
+
+async function completeDemoEnvio(entry) {
+  if (!navigator.onLine) {
+    throw new Error('No hay conexión. El envío se reintentará al volver.');
+  }
+  for (const foto of entry.fotos || []) await rememberFoto(foto.path, foto.blob);
+  if (entry.proyecto) {
+    const clean = sanitizeProyecto({ ...entry.proyecto, actualizado: nowIso() });
+    if (clean) state.proyectos[clean.id] = clean;
+  }
+  const sol = documentoSolicitud(entry.solicitud);
+  if (!sol) throw new Error('La solicitud no cumple el contrato.');
+  state.solicitudes[sol.id] = sol;
+  await persistLocal();
+  startPolling();
+}
+
+async function uploadQueuedEnvio(entry) {
+  if (entry.mode === 'demo') {
+    if (!state.demo) throw new Error('Este envío de demostración no se sube a GitHub.');
+    await completeDemoEnvio(entry);
+    return;
+  }
+  if (entry.mode !== 'live') throw new Error('Envío no válido.');
+  if (state.demo || !state.token) {
+    throw new Error('Hace falta conectar este dispositivo para enviar.');
+  }
+  await ejecutarEnvio(entry, {
+    putFoto: putFotoLive,
+    putProyecto: putProyectoLive,
+    putSolicitud: putSolicitudLive,
+  });
+}
+
+export function flushFotoQueue({ force = false } = {}) {
+  const run = fotoFlushChain.then(() => doFlushFotoQueue(force), () => doFlushFotoQueue(force));
+  fotoFlushChain = run.catch(() => {});
+  return run;
+}
+
+async function doFlushFotoQueue(force) {
+  const before = state.pendingFotos;
+  const beforeIds = state.pendingEnvios.map((item) => item.id).join(',');
+  const result = await envioQueue.flush({
+    upload: uploadQueuedEnvio,
+    force,
+    accept: acceptCurrentMode,
+  });
+  await refreshPendingFotos();
+  const afterIds = state.pendingEnvios.map((item) => item.id).join(',');
+  if (result.uploaded || result.failed || before !== state.pendingFotos || beforeIds !== afterIds) {
+    if (result.uploaded) {
+      state.completedEnvios = [...(state.completedEnvios || [])];
+    }
+    emit();
+  }
+  scheduleFotoFlush();
+  return result;
+}
+
+export function scheduleFotoFlush() {
+  clearTimeout(fotoFlushTimer);
+  envioQueue.msUntilNextRetry(acceptCurrentMode).then((wait) => {
+    if (wait == null) return;
+    const delay = Math.max(400, wait);
+    fotoFlushTimer = setTimeout(() => {
+      flushFotoQueue().catch(() => {});
+    }, delay);
+  }).catch(() => {});
+}
+
+export async function retryPendingFotos() {
+  return flushFotoQueue({ force: true });
+}
+
+export async function discardPendingEnvio(id) {
+  await envioQueue.remove(id);
+  await refreshPendingFotos();
+  emit();
+}
+
+export async function enqueueEnvio(entry) {
+  const saved = await envioQueue.enqueue({
+    ...entry,
+    mode: currentMode(),
+    createdAt: Date.now(),
+  });
+  await refreshPendingFotos();
+  emit();
+  scheduleFotoFlush();
+  return saved;
+}
+
+export async function submitEnvio(entry) {
+  await enqueueEnvio(entry);
+  try {
+    await flushFotoQueue({ force: true });
+  } catch (err) {
+    if (!isRetryableSendError(err)) throw err;
+  }
+  const still = (await envioQueue.list()).some((item) => item.id === entry.id && item.mode === currentMode());
+  return { pending: still, id: entry.solicitud.id };
+}
 
 export function subscribe(fn) {
   listeners.add(fn);
@@ -306,6 +478,7 @@ export function stopPolling() {
 function maybeFinishDemoRequests() {
   const delay = window.__MINIATURAS_DEMO_DELAY_MS ?? 1800;
   if (window.__MINIATURAS_DEMO_HOLD) return;
+  let changed = false;
   for (const sol of pendingSolicitudes()) {
     const age = Date.now() - Date.parse(sol.creada);
     if (age < delay) continue;
@@ -321,16 +494,11 @@ function maybeFinishDemoRequests() {
     } else {
       state.respuestas[sol.id] = sanitizeRespuesta(demoGuiaRespuesta(sol.id));
     }
+    changed = true;
   }
+  if (!changed) return;
   persistLocal();
   emit();
-}
-
-export async function uploadFotoThen(path, blob) {
-  await rememberFoto(path, blob);
-  if (state.demo || !state.token) return;
-  const b64 = await blobToBase64(blob);
-  await writeImmutable(state.token, path, b64, `Añade ${path}`);
 }
 
 export async function uploadSolicitud(solicitud) {
@@ -383,7 +551,9 @@ export async function connectWithToken(token) {
   await restoreLocal();
   await pullRemote();
   startPolling();
+  await refreshPendingFotos();
   emit();
+  flushFotoQueue({ force: true }).catch(() => {});
   return result;
 }
 
@@ -434,8 +604,10 @@ export async function bootStore() {
     }
     startPolling();
   }
+  await refreshPendingFotos();
   state.ready = true;
   emit();
+  flushFotoQueue({ force: true }).catch(() => {});
 }
 
 export function waitTooLongMs() {
@@ -449,5 +621,12 @@ export function isWaitTooLong(solicitud) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopPolling();
-  else startPolling();
+  else {
+    startPolling();
+    flushFotoQueue().catch(() => {});
+  }
+});
+
+window.addEventListener('online', () => {
+  flushFotoQueue({ force: true }).catch(() => {});
 });

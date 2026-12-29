@@ -28,12 +28,15 @@ import {
   saveProyectoLocal,
   scheduleSync,
   flushSync,
+  retryPendingFotos,
+  discardPendingEnvio,
+  submitEnvio,
   startPolling,
   state,
   subscribe,
-  uploadFotoThen,
   uploadSolicitud,
 } from './lib/store.js';
+import { closeCamera, openCamera } from './ui/camera.js';
 import { photoStage, viewToggle } from './ui/photo.js';
 
 const ui = {
@@ -129,6 +132,52 @@ function banners() {
   if (ui.error) nodes.push(h('div', { class: 'banner error', text: ui.error }));
   if (state.syncError) nodes.push(h('div', { class: 'banner error', text: state.syncError }));
   if (ui.busy) nodes.push(h('div', { class: 'banner', text: ui.busy }));
+  if (state.pendingFotos > 0) {
+    const n = state.pendingFotos;
+    nodes.push(
+      h(
+        'div',
+        { class: 'banner pending-fotos', dataset: { testid: 'fotos-pendientes' } },
+        h('span', {
+          text: 'Pendiente de enviar: se enviará solo cuando vuelva la conexión',
+        }),
+        h('span', {
+          class: 'muted',
+          text: n === 1 ? '1 envío en cola.' : `${n} envíos en cola.`,
+        }),
+        h('button', {
+          class: 'btn',
+          type: 'button',
+          dataset: { testid: 'reintentar-fotos' },
+          text: 'Reintentar',
+          onClick: async () => {
+            ui.busy = 'Reintentando el envío…';
+            try {
+              await retryPendingFotos();
+            } catch (err) {
+              ui.error = err.message;
+            }
+            ui.busy = '';
+            render();
+          },
+        }),
+        h('button', {
+          class: 'btn danger',
+          type: 'button',
+          dataset: { testid: 'descartar-envio' },
+          text: 'Descartar',
+          onClick: async () => {
+            const first = state.pendingEnvios[0];
+            if (!first) return;
+            const ok = window.confirm('¿Descartar este envío pendiente? No se subirá a Pincelín.');
+            if (!ok) return;
+            await discardPendingEnvio(first.id);
+            render();
+          },
+        }),
+      ),
+    );
+  }
   if (hasPending()) {
     nodes.push(
       h('div', {
@@ -447,9 +496,103 @@ function tipoSelect(value, onChange) {
   return sel;
 }
 
+function blobAsFile(blob, name) {
+  return new File([blob], name, { type: blob.type || 'image/jpeg' });
+}
+
+function photoTips(kind = 'figura') {
+  const items = [
+    h('li', { text: 'Luz difusa neutra: ventana sin sol directo o lámpara blanca.' }),
+    h('li', { text: 'Fondo liso claro o gris.' }),
+    h('li', { text: 'Sin flash.' }),
+  ];
+  if (kind !== 'pinturas') {
+    items.push(h('li', { text: 'Cámara a la altura de la figura y paralela.' }));
+  }
+  return h(
+    'details',
+    { class: 'photo-tips', dataset: { testid: 'foto-consejos' } },
+    h('summary', { text: 'Consejos para la foto' }),
+    h('ul', {}, ...items),
+  );
+}
+
+function photoPicker({
+  label,
+  galleryTestId,
+  cameraTestId,
+  fallbackTestId,
+  multiple = false,
+  kind,
+  referenceUrl = '',
+  disabled = false,
+  onFiles,
+}) {
+  const gallery = h('input', {
+    type: 'file',
+    accept: 'image/*',
+    multiple: multiple ? true : null,
+    class: 'visually-hidden',
+    dataset: { testid: galleryTestId },
+    onChange: async (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = '';
+      if (files.length) await onFiles(files);
+    },
+  });
+  const fallback = h('input', {
+    type: 'file',
+    accept: 'image/*',
+    capture: 'environment',
+    class: 'visually-hidden',
+    dataset: { testid: fallbackTestId },
+    onChange: async (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = '';
+      if (files.length) await onFiles(files);
+    },
+  });
+  return h(
+    'div',
+    { class: 'photo-picker stack' },
+    label ? h('p', { class: 'picker-label', text: label }) : null,
+    h(
+      'div',
+      { class: 'btn-row' },
+      h('button', {
+        class: 'btn',
+        type: 'button',
+        dataset: { testid: `${galleryTestId}-galeria` },
+        disabled,
+        text: 'Galería',
+        onClick: () => gallery.click(),
+      }),
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        dataset: { testid: cameraTestId },
+        disabled,
+        text: 'Hacer foto',
+        onClick: async () => {
+          await openCamera({
+            kind,
+            referenceUrl,
+            fallbackInput: fallback,
+            onUse: async (blob) => {
+              await onFiles([blobAsFile(blob, `camara-${kind}.jpg`)]);
+            },
+          });
+        },
+      }),
+    ),
+    gallery,
+    fallback,
+  );
+}
+
 function renderFotosBotes(root) {
   if (!ui.draft || ui.draft.kind !== 'botes') {
-    ui.draft = { kind: 'botes', files: [], notas: '' };
+    ui.draft = { kind: 'botes', files: [], notas: '', prepared: null };
   }
   const d = ui.draft;
   root.append(
@@ -461,18 +604,21 @@ function renderFotosBotes(root) {
       h('h1', { text: 'Antes de fotografiar' }),
       h('p', { text: 'Coloca los botes de forma que se lean las etiquetas. Usa luz neutra, sin reflejos fuertes ni sombras de color.' }),
       h('p', { class: 'help', text: 'Puedes subir o hacer de 1 a 6 fotos.' }),
-      h('input', {
-        type: 'file',
-        accept: 'image/*',
+      photoTips('pinturas'),
+      photoPicker({
+        galleryTestId: 'botes-input',
+        cameraTestId: 'botes-camara',
+        fallbackTestId: 'botes-captura',
         multiple: true,
-        capture: 'environment',
-        dataset: { testid: 'botes-input' },
-        onChange: async (e) => {
-          const files = [...(e.target.files || [])].slice(0, 6);
-          d.files = files;
+        kind: 'pinturas',
+        disabled: d.files.length >= 6,
+        onFiles: async (files) => {
+          d.files = [...d.files, ...files].slice(0, 6);
+          d.prepared = null;
           render();
         },
       }),
+      botesThumbs(d),
       h('p', { text: d.files.length ? `${d.files.length} foto(s) listas.` : 'Ninguna foto todavía.' }),
       h('label', { class: 'field' }, 'Notas para Pincelín (opcional)', h('textarea', {
         value: d.notas,
@@ -491,32 +637,74 @@ function renderFotosBotes(root) {
   );
 }
 
+function botesThumbs(d) {
+  if (!d.files.length) return null;
+  if (!d.previewUrls) d.previewUrls = [];
+  while (d.previewUrls.length > d.files.length) {
+    URL.revokeObjectURL(d.previewUrls.pop());
+  }
+  const row = h('div', { class: 'botes-thumbs', dataset: { testid: 'botes-miniaturas' } });
+  d.files.forEach((file, index) => {
+    if (!d.previewUrls[index]) d.previewUrls[index] = URL.createObjectURL(file);
+    row.append(
+      h(
+        'div',
+        { class: 'bote-thumb' },
+        h('img', { src: d.previewUrls[index], alt: `Foto ${index + 1} de los botes` }),
+        h('button', {
+          class: 'btn',
+          type: 'button',
+          dataset: { testid: `quitar-bote-${index}` },
+          text: 'Quitar',
+          onClick: () => {
+            URL.revokeObjectURL(d.previewUrls[index]);
+            d.files.splice(index, 1);
+            d.previewUrls.splice(index, 1);
+            d.prepared = null;
+            render();
+          },
+        }),
+      ),
+    );
+  });
+  return row;
+}
+
 async function enviarPinturas() {
   ui.error = '';
-  ui.busy = 'Preparando y subiendo las fotos…';
+  ui.busy = 'Preparando el envío…';
   render();
   try {
-    const fotos = [];
-    for (const file of ui.draft.files.slice(0, 6)) {
-      const blob = await processPhoto(file);
-      const id = makeId('foto');
-      const path = fotoPath(id);
-      await uploadFotoThen(path, blob);
-      fotos.push(path);
+    if (!ui.draft.prepared) {
+      const prepared = [];
+      for (const file of ui.draft.files.slice(0, 6)) {
+        const blob = await processPhoto(file);
+        prepared.push({ path: fotoPath(makeId('foto')), blob });
+      }
+      ui.draft.prepared = prepared;
     }
+    if (!ui.draft.solId) ui.draft.solId = makeId('sol');
+    const fotos = ui.draft.prepared.map((item) => item.path);
     const sol = {
       schema_version: SCHEMA_VERSION,
-      id: makeId('sol'),
+      id: ui.draft.solId,
       tipo: 'pinturas',
-      creada: nowIso(),
+      creada: ui.draft.creada || nowIso(),
       inventario: state.inventario.pinturas,
       fotos,
     };
+    ui.draft.creada = sol.creada;
     if (ui.draft.notas.trim()) sol.notas = ui.draft.notas.trim();
-    await uploadSolicitud(sol);
+    const result = await submitEnvio({
+      id: sol.id,
+      fotos: ui.draft.prepared,
+      proyecto: null,
+      solicitud: sol,
+    });
     ui.busy = '';
     ui.draft = null;
-    go(`/espera/${sol.id}`);
+    if (result.pending) go('/');
+    else go(`/espera/${sol.id}`);
   } catch (err) {
     ui.busy = '';
     ui.error = err.message;
@@ -793,16 +981,23 @@ async function renderNuevo(root) {
     onInput: (e) => { d.nombre = e.target.value; },
   })),
     h('p', { text: 'Haz una foto frontal con luz neutra. La trasera es opcional, pero ayuda a Pincelín.' }),
-    h('label', { class: 'field' }, 'Foto frontal (obligatoria)', h('input', {
-      type: 'file', accept: 'image/*', capture: 'environment', dataset: { testid: 'foto-frontal' },
-      onChange: async (e) => {
-        const file = e.target.files?.[0];
+    photoTips(),
+    photoPicker({
+      label: 'Foto frontal (obligatoria)',
+      galleryTestId: 'foto-frontal',
+      cameraTestId: 'foto-frontal-camara',
+      fallbackTestId: 'foto-frontal-captura',
+      kind: 'frontal',
+      onFiles: async (files) => {
+        const file = files[0];
         if (!file) return;
         d.frontal = await processPhoto(file);
+        if (d.frontalUrl) URL.revokeObjectURL(d.frontalUrl);
         d.frontalUrl = URL.createObjectURL(d.frontal);
+        d.frontalPath = '';
         render();
       },
-    })),
+    }),
     d.frontalUrl ? photoStage({
       url: d.frontalUrl,
       vista: 'frontal',
@@ -811,16 +1006,23 @@ async function renderNuevo(root) {
       onTap: (punto) => onProjectPhotoTap(d, 'frontal', punto),
       editableHint: 'Toca la foto para marcar el punto focal o una nota.',
     }) : null,
-    h('label', { class: 'field' }, 'Foto trasera (opcional)', h('input', {
-      type: 'file', accept: 'image/*', capture: 'environment', dataset: { testid: 'foto-trasera' },
-      onChange: async (e) => {
-        const file = e.target.files?.[0];
+    photoPicker({
+      label: 'Foto trasera (opcional)',
+      galleryTestId: 'foto-trasera',
+      cameraTestId: 'foto-trasera-camara',
+      fallbackTestId: 'foto-trasera-captura',
+      kind: 'trasera',
+      referenceUrl: d.frontalUrl || '',
+      onFiles: async (files) => {
+        const file = files[0];
         if (!file) return;
         d.trasera = await processPhoto(file);
+        if (d.traseraUrl) URL.revokeObjectURL(d.traseraUrl);
         d.traseraUrl = URL.createObjectURL(d.trasera);
+        d.traseraPath = '';
         render();
       },
-    })),
+    }),
     d.traseraUrl ? photoStage({
       url: d.traseraUrl,
       vista: 'trasera',
@@ -1025,17 +1227,20 @@ async function enviarGuia() {
   ui.busy = 'Subiendo las fotos y la solicitud…';
   render();
   try {
-    const proyectoId = makeId('proy');
-    const frontalId = makeId('foto');
-    const frontalPath = fotoPath(frontalId);
-    await uploadFotoThen(frontalPath, d.frontal);
+    if (!d.proyectoId) d.proyectoId = makeId('proy');
+    const proyectoId = d.proyectoId;
+    if (!d.frontalPath) d.frontalPath = fotoPath(makeId('foto'));
+    const frontalPath = d.frontalPath;
     const fotos = { frontal: frontalPath };
+    const fotosEnvio = [{ path: frontalPath, blob: d.frontal }];
     if (d.trasera) {
-      const traseraPath = fotoPath(makeId('foto'));
-      await uploadFotoThen(traseraPath, d.trasera);
+      if (!d.traseraPath) d.traseraPath = fotoPath(makeId('foto'));
+      const traseraPath = d.traseraPath;
       fotos.trasera = traseraPath;
+      fotosEnvio.push({ path: traseraPath, blob: d.trasera });
     }
-    const solId = makeId('sol');
+    if (!d.solId) d.solId = makeId('sol');
+    const solId = d.solId;
     const esquema = {
       colores: d.colores.map((c) => {
         const item = { rol: c.rol, color: c.color };
@@ -1070,13 +1275,17 @@ async function enviarGuia() {
       solicitud_actual: solId,
       pasos_hechos: [],
     };
-    saveProyectoLocal(proyecto);
-    if (!state.demo) await flushSync();
-    await uploadSolicitud(sol);
+    const result = await submitEnvio({
+      id: solId,
+      fotos: fotosEnvio,
+      proyecto,
+      solicitud: sol,
+    });
     ui.busy = '';
     ui.draft = null;
     try { sessionStorage.removeItem('miniaturas.draft'); } catch { /* ignore */ }
-    go(`/espera/${solId}`);
+    if (result.pending) go('/');
+    else go(`/espera/${solId}`);
   } catch (err) {
     ui.busy = '';
     ui.error = err.message;
@@ -1533,6 +1742,7 @@ export async function render() {
 export function startApp(root) {
   rootEl = root;
   window.addEventListener('hashchange', () => {
+    closeCamera();
     ui.error = '';
     render();
   });
@@ -1544,6 +1754,7 @@ export function startApp(root) {
   });
   window.addEventListener('online', () => {
     scheduleSync();
+    retryPendingFotos().catch(() => {});
     render();
   });
   window.addEventListener('offline', () => render());

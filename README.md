@@ -10,7 +10,7 @@ Publicación: [https://carlosanguita.github.io/miniaturas/](https://carlosanguit
 
 1. Crea un token fine-grained de GitHub con permiso **Contents** de lectura y escritura solo sobre `miniaturas-data`.
 2. Pégalo una vez en cada dispositivo. El token se guarda solo ahí.
-3. Fotografía los botes, confirma la clasificación y crea un proyecto con foto frontal.
+3. Fotografía los botes (cámara de la app o galería), confirma la clasificación y crea un proyecto con foto frontal. En el móvil, «Hacer foto» abre el visor a pantalla completa.
 4. Espera a Pincelín (puede tardar unos minutos) y sigue la guía paso a paso.
 
 Hay un **modo demo** sin token, con datos ficticios marcados como ejemplo.
