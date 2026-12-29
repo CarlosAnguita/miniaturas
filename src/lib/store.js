@@ -39,7 +39,7 @@ import {
 } from './github.js';
 import { mergeInventario, mergeProyecto } from './merge.js';
 import { blobToBase64 } from './photos.js';
-import { createFotoQueue, ejecutarEnvio, isRetryableSendError } from './photo-queue.js';
+import { createFotoQueue, documentosDeEnvio, ejecutarEnvio, isRetryableSendError } from './photo-queue.js';
 import { nowIso } from './contract.js';
 
 const listeners = new Set();
@@ -92,6 +92,8 @@ export async function refreshPendingFotos() {
       tipo: item.solicitud?.tipo || '',
       nombre: item.proyecto?.nombre || '',
       fotos: (item.fotos || []).length,
+      blocked: Boolean(item.blocked),
+      lastError: item.lastError || '',
     }));
     state.pendingFotos = items.length;
   } catch {
@@ -182,6 +184,7 @@ async function doFlushFotoQueue(force) {
     upload: uploadQueuedEnvio,
     force,
     accept: acceptCurrentMode,
+    block: (err) => !isRetryableSendError(err),
   });
   await refreshPendingFotos();
   const afterIds = state.pendingEnvios.map((item) => item.id).join(',');
@@ -217,10 +220,14 @@ export async function discardPendingEnvio(id) {
 }
 
 export async function enqueueEnvio(entry) {
+  const { solicitud, proyecto } = documentosDeEnvio(entry);
   const saved = await envioQueue.enqueue({
     ...entry,
+    solicitud,
+    proyecto,
     mode: currentMode(),
     createdAt: Date.now(),
+    blocked: false,
   });
   await refreshPendingFotos();
   emit();

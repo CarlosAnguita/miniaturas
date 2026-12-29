@@ -231,6 +231,7 @@ function closeActive() {
   if (current.previewUrl) URL.revokeObjectURL(current.previewUrl);
   document.removeEventListener('keydown', current.onKey);
   window.removeEventListener('resize', current.onResize);
+  current.resizeObserver?.disconnect();
   document.body.style.overflow = current.prevOverflow;
   current.root.remove();
 }
@@ -384,7 +385,12 @@ export async function openCamera({
     dataset: { testid: 'camara-overlay-toggle' },
   });
 
-  const liveBar = h('div', { class: 'camera-live-bar' }, overlayToggle, tipsBlock(kind), shutter);
+  const liveBar = h(
+    'div',
+    { class: 'camera-live-bar' },
+    h('div', { class: 'camera-live-tools' }, overlayToggle, tipsBlock(kind)),
+    shutter,
+  );
   const previewBar = h('div', {
     class: 'camera-preview-bar',
     hidden: true,
@@ -406,7 +412,7 @@ export async function openCamera({
   });
   previewBar.append(repeatBtn, useBtn);
 
-  const stage = h('div', { class: 'camera-stage' }, video, previewImg, overlayWrap, warningBox);
+  const stage = h('div', { class: 'camera-stage', dataset: { testid: 'camara-stage' } }, video, previewImg, overlayWrap, warningBox);
   root.append(
     h('div', { class: 'camera-top' }, h('strong', { text: TITULOS[kind] || 'Hacer foto' }), closeBtn),
     stage,
@@ -511,6 +517,22 @@ export async function openCamera({
   const onResize = () => {
     if (mode === 'live') placeOverlay();
   };
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => {
+      if (mode === 'live') requestAnimationFrame(() => placeOverlay());
+    })
+    : null;
+  resizeObserver?.observe(stage);
+  liveBar.querySelector('.camera-tips')?.addEventListener('toggle', () => {
+    placeOverlay();
+    requestAnimationFrame(() => placeOverlay());
+  });
+  video.addEventListener('loadeddata', () => {
+    if (mode === 'live') placeOverlay();
+  });
+  video.addEventListener('resize', () => {
+    if (mode === 'live') placeOverlay();
+  });
 
   overlayToggle.addEventListener('click', () => {
     overlayOn = !overlayOn;
@@ -558,7 +580,7 @@ export async function openCamera({
   document.body.append(root);
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', onResize);
-  active = { root, stream, previewUrl, onKey, prevOverflow, onResize, closed: false };
+  active = { root, stream, previewUrl, onKey, prevOverflow, onResize, resizeObserver, closed: false };
   opening = false;
 
   paintOverlay();
@@ -567,12 +589,30 @@ export async function openCamera({
     await waitForVideo(video);
     placeOverlay();
   } catch {
-    closeActive();
-    showFallbackNotice({
-      fallbackInput,
-      message: 'El visor no ha llegado a iniciar. Pulsa el botón para usar la cámara del móvil.',
-    });
-    return { fallback: true };
+    stopStream(stream);
+    stream = null;
+    if (active) active.stream = null;
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      if (!active || active.closed) return { fallback: true };
+      stream = await openStream();
+      if (!active || active.closed) {
+        stopStream(stream);
+        return { fallback: true };
+      }
+      active.stream = stream;
+      video.srcObject = stream;
+      await video.play();
+      await waitForVideo(video);
+      placeOverlay();
+    } catch {
+      closeActive();
+      showFallbackNotice({
+        fallbackInput,
+        message: 'El visor no ha llegado a iniciar. Pulsa el botón para usar la cámara del móvil.',
+      });
+      return { fallback: true };
+    }
   }
   closeBtn.focus();
   return { fallback: false };

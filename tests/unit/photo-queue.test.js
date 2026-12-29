@@ -5,6 +5,7 @@ import {
   BACKOFF_MAX_MS,
   createFotoQueue,
   createMemoryFotoStorage,
+  documentosDeEnvio,
   ejecutarEnvio,
   isRetryableSendError,
   nextBackoffMs,
@@ -131,10 +132,75 @@ test('reencolar el mismo id no duplica el envío', async () => {
   assert.equal(await queue.count(), 1);
 });
 
+test('un error no reintentable bloquea el reintento automático', async () => {
+  const queue = createFotoQueue(createMemoryFotoStorage());
+  await queue.enqueue(envio('sol-auth'));
+  const failed = await queue.flush({
+    force: true,
+    block: () => true,
+    upload: async () => {
+      throw new Error('El token no es válido o ha caducado. Crea uno nuevo y pégalo otra vez.');
+    },
+  });
+  assert.equal(failed.failed, 1);
+  const [item] = await queue.list();
+  assert.equal(item.blocked, true);
+  assert.match(item.lastError, /token/);
+
+  let called = 0;
+  const skipped = await queue.flush({
+    force: false,
+    upload: async () => { called += 1; },
+  });
+  assert.equal(called, 0);
+  assert.equal(skipped.skipped, 1);
+  assert.equal(await queue.count(), 1);
+
+  const manual = await queue.flush({
+    force: true,
+    upload: async () => { called += 1; },
+  });
+  assert.equal(manual.uploaded, 1);
+  assert.equal(await queue.count(), 0);
+});
+
 test('red, 429 y 5xx se consideran reintentables', () => {
   assert.equal(isRetryableSendError({ code: 'network', status: 0 }), true);
   assert.equal(isRetryableSendError({ code: 'rate', status: 403 }), true);
   assert.equal(isRetryableSendError({ status: 503 }), true);
   assert.equal(isRetryableSendError({ status: 429 }), true);
   assert.equal(isRetryableSendError({ code: 'auth', status: 401 }), false);
+});
+
+test('no se encola un envío que no cumple el contrato', () => {
+  assert.throws(
+    () => documentosDeEnvio({ solicitud: { id: 'x', tipo: 'pinturas', fotos: [] } }),
+    /solicitud no cumple el contrato/,
+  );
+  assert.throws(
+    () => documentosDeEnvio({
+      solicitud: {
+        schema_version: 1,
+        id: 'sol-ok-1',
+        tipo: 'pinturas',
+        creada: '2026-12-29T12:00:00Z',
+        inventario: [],
+        fotos: ['fotos/foto-aaa.jpg'],
+      },
+      proyecto: { id: 'proy-1' },
+    }),
+    /proyecto no cumple el contrato/,
+  );
+  const ok = documentosDeEnvio({
+    solicitud: {
+      schema_version: 1,
+      id: 'sol-ok-1',
+      tipo: 'pinturas',
+      creada: '2026-12-29T12:00:00Z',
+      inventario: [],
+      fotos: ['fotos/foto-aaa.jpg'],
+    },
+  });
+  assert.equal(ok.solicitud.id, 'sol-ok-1');
+  assert.equal(ok.proyecto, null);
 });

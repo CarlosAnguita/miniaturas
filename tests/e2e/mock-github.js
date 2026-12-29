@@ -23,6 +23,7 @@ export function createGitHubMock(options = {}) {
     errorNext: Boolean(options.errorNext),
     rateLimitOnce: Boolean(options.rateLimitOnce),
     conflictOnce: Boolean(options.conflictOnce),
+    authFail: Boolean(options.authFail),
     writes: [],
   };
 
@@ -158,6 +159,10 @@ export function createGitHubMock(options = {}) {
     if (state.rateLimitOnce) {
       state.rateLimitOnce = false;
       await fulfillJson(route, 403, { message: 'API rate limit exceeded' });
+      return;
+    }
+    if (state.authFail && method !== 'GET') {
+      await fulfillJson(route, 401, { message: 'Bad credentials' });
       return;
     }
 

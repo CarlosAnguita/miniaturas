@@ -304,18 +304,19 @@ input[type="file"] { width: 100%; }
 }
 .camera-stage {
   position: relative;
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   background: #000;
-  display: grid;
-  place-items: center;
   overflow: hidden;
 }
 .camera-video, .camera-preview {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: #000;
+  display: block;
 }
 .camera-overlay {
   position: absolute;
@@ -329,9 +330,9 @@ input[type="file"] { width: 100%; }
 }
 .camera-ref {
   position: absolute;
-  inset: 8%;
-  width: 84%;
-  height: 84%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   opacity: 0.38;
 }
@@ -400,15 +401,22 @@ input[type="file"] { width: 100%; }
 .camera-live-bar, .camera-preview-bar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 14px 16px;
+  gap: 8px;
+  padding: 8px 12px 10px;
   background: #1c1713;
 }
+.camera-live-tools {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.camera-live-tools .camera-tips { flex: 1; min-width: 0; }
+.camera-live-tools .btn { flex: 0 0 auto; }
 .camera-preview-bar { flex-direction: row; }
 .camera-preview-bar .btn { flex: 1; min-height: 56px; font-weight: 750; }
 .camera-layer .btn { color: var(--ink); }
 .camera-layer .btn.primary { color: var(--accent-ink); }
-.camera-toggle { align-self: flex-start; }
+.camera-toggle { align-self: center; white-space: nowrap; }
 .camera-tips { background: #2a231d; border-color: #3d342c; color: #fff8f3; }
 .camera-shutter {
   align-self: center;

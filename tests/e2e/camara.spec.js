@@ -71,6 +71,7 @@ test.describe('cámara in-app en modo demo', () => {
     await page.getByTestId('enviar-pinturas').click();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
     await expect(page.getByTestId('fotos-pendientes')).toContainText('Pendiente de enviar');
+    await expect(page.getByTestId('espera-pendiente')).toContainText('vuelva la conexión');
     await expect(page.getByTestId('reintentar-fotos')).toBeVisible();
     await page.getByTestId('reintentar-fotos').click();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
