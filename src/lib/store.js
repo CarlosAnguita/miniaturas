@@ -10,6 +10,7 @@ import {
 } from './contract.js';
 import {
   clearStoredToken,
+  createIdbFotoStorage,
   getStoredToken,
   isDemoMode,
   kvGet,
@@ -38,6 +39,7 @@ import {
 } from './github.js';
 import { mergeInventario, mergeProyecto } from './merge.js';
 import { blobToBase64 } from './photos.js';
+import { createFotoQueue } from './photo-queue.js';
 import { nowIso } from './contract.js';
 
 const listeners = new Set();
@@ -65,7 +67,76 @@ export const state = {
   syncError: '',
   lastPull: 0,
   pendingReview: null,
+  pendingFotos: 0,
 };
+
+const fotoQueue = createFotoQueue(createIdbFotoStorage());
+let fotoFlushTimer = null;
+
+function isNetworkFailure(err) {
+  if (!navigator.onLine) return true;
+  if (err?.code === 'network') return true;
+  const msg = String(err?.message || '');
+  return /conexión|network|failed to fetch|offline/i.test(msg);
+}
+
+export async function refreshPendingFotos() {
+  try {
+    state.pendingFotos = await fotoQueue.count();
+  } catch {
+    state.pendingFotos = 0;
+  }
+  return state.pendingFotos;
+}
+
+async function enqueuePendingFoto(path, blob, error) {
+  await fotoQueue.enqueue({ path, blob, error: error || '' });
+  await refreshPendingFotos();
+  emit();
+  scheduleFotoFlush();
+}
+
+async function uploadQueuedFoto(item) {
+  if (state.demo || !state.token) {
+    if (!navigator.onLine) {
+      throw new Error('No hay conexión con GitHub. Comprueba la red e inténtalo de nuevo.');
+    }
+    return;
+  }
+  const b64 = await blobToBase64(item.blob);
+  await writeImmutable(state.token, item.path, b64, `Añade ${item.path}`);
+}
+
+let fotoFlushChain = Promise.resolve();
+
+export function flushFotoQueue({ force = false } = {}) {
+  const run = fotoFlushChain.then(() => doFlushFotoQueue(force), () => doFlushFotoQueue(force));
+  fotoFlushChain = run.catch(() => {});
+  return run;
+}
+
+async function doFlushFotoQueue(force) {
+  const result = await fotoQueue.flush({ upload: uploadQueuedFoto, force });
+  await refreshPendingFotos();
+  emit();
+  scheduleFotoFlush();
+  return result;
+}
+
+export function scheduleFotoFlush() {
+  clearTimeout(fotoFlushTimer);
+  fotoQueue.msUntilNextRetry().then((wait) => {
+    if (wait == null) return;
+    const delay = Math.max(400, wait);
+    fotoFlushTimer = setTimeout(() => {
+      flushFotoQueue().catch(() => {});
+    }, delay);
+  }).catch(() => {});
+}
+
+export async function retryPendingFotos() {
+  return flushFotoQueue({ force: true });
+}
 
 export function subscribe(fn) {
   listeners.add(fn);
@@ -306,6 +377,7 @@ export function stopPolling() {
 function maybeFinishDemoRequests() {
   const delay = window.__MINIATURAS_DEMO_DELAY_MS ?? 1800;
   if (window.__MINIATURAS_DEMO_HOLD) return;
+  let changed = false;
   for (const sol of pendingSolicitudes()) {
     const age = Date.now() - Date.parse(sol.creada);
     if (age < delay) continue;
@@ -321,16 +393,35 @@ function maybeFinishDemoRequests() {
     } else {
       state.respuestas[sol.id] = sanitizeRespuesta(demoGuiaRespuesta(sol.id));
     }
+    changed = true;
   }
+  if (!changed) return;
   persistLocal();
   emit();
 }
 
 export async function uploadFotoThen(path, blob) {
   await rememberFoto(path, blob);
-  if (state.demo || !state.token) return;
-  const b64 = await blobToBase64(blob);
-  await writeImmutable(state.token, path, b64, `Añade ${path}`);
+  if (state.demo || !state.token) {
+    if (!navigator.onLine) {
+      await enqueuePendingFoto(path, blob, 'Sin conexión');
+    } else {
+      await fotoQueue.remove(path);
+      await refreshPendingFotos();
+    }
+    return;
+  }
+  try {
+    const b64 = await blobToBase64(blob);
+    await writeImmutable(state.token, path, b64, `Añade ${path}`);
+    await fotoQueue.remove(path);
+    await refreshPendingFotos();
+  } catch (err) {
+    if (isNetworkFailure(err)) {
+      await enqueuePendingFoto(path, blob, err.message);
+    }
+    throw err;
+  }
 }
 
 export async function uploadSolicitud(solicitud) {
@@ -434,8 +525,10 @@ export async function bootStore() {
     }
     startPolling();
   }
+  await refreshPendingFotos();
   state.ready = true;
   emit();
+  flushFotoQueue({ force: true }).catch(() => {});
 }
 
 export function waitTooLongMs() {
@@ -449,5 +542,12 @@ export function isWaitTooLong(solicitud) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopPolling();
-  else startPolling();
+  else {
+    startPolling();
+    flushFotoQueue().catch(() => {});
+  }
+});
+
+window.addEventListener('online', () => {
+  flushFotoQueue({ force: true }).catch(() => {});
 });

@@ -11,6 +11,13 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4173',
     trace: 'on-first-retry',
     locale: 'es-ES',
+    permissions: ['camera'],
+    launchOptions: {
+      args: [
+        '--use-fake-device-for-media-stream',
+        '--use-fake-ui-for-media-stream',
+      ],
+    },
   },
   webServer: {
     command: 'npm run preview',
