@@ -95,11 +95,16 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
     await page.getByTestId('camara-visor').waitFor();
     await assertVisorEntero(page, 'frontal');
     await assertInside(page.getByTestId('camara-stage'), page.getByTestId('overlay-frontal'), 'guía');
+    await assertInside(page.getByTestId('camara-stage'), page.getByTestId('camera-marco'), 'marco');
+    const hint = await page.getByTestId('camara-ayuda').boundingBox();
+    const stageBox = await page.getByTestId('camara-stage').boundingBox();
+    expect(hint.y + hint.height).toBeLessThanOrEqual(stageBox.y + 1);
 
     await page.getByTestId('camara-consejos').locator('summary').click();
     await expect(page.getByTestId('camara-consejos').getByText('Sin flash.')).toBeVisible();
     await assertVisorEntero(page, 'frontal con consejos');
     await assertInside(page.getByTestId('camara-stage'), page.getByTestId('overlay-frontal'), 'guía con consejos');
+    await assertInside(page.getByTestId('camara-stage'), page.getByTestId('camera-marco'), 'marco con consejos');
 
     await page.getByTestId('camara-cerrar').click();
     await page.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();

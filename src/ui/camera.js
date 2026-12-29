@@ -145,25 +145,22 @@ function captureFrame(video) {
   });
 }
 
-function figureSilhouette() {
+function figureFrame() {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 100 140');
-  svg.setAttribute('class', 'camera-silueta');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('class', 'camera-marco');
   svg.setAttribute('aria-hidden', 'true');
+  svg.dataset.testid = 'camera-marco';
+  const corners = 'M6 20 V6 H20 M80 6 H94 V20 M94 80 V94 H80 M20 94 H6 V80';
   svg.innerHTML = `
-    <g fill="none" stroke="#1a120c" stroke-width="3.2" stroke-linejoin="round">
-      <ellipse cx="50" cy="128" rx="28" ry="6"/>
-      <path d="M38 118 L40 78 L36 52 Q50 44 64 52 L60 78 L62 118 Z"/>
-      <circle cx="50" cy="34" r="12"/>
-      <path d="M36 58 Q22 70 28 92"/>
-      <path d="M64 58 Q80 68 74 96"/>
+    <g fill="none" stroke="#1a120c" stroke-width="2.6" stroke-linecap="square" stroke-linejoin="miter">
+      <path d="${corners}"/>
+      <path d="M12 90 H88"/>
     </g>
-    <g fill="rgba(255,248,236,0.10)" stroke="#fff8ec" stroke-width="1.5" stroke-linejoin="round">
-      <ellipse cx="50" cy="128" rx="28" ry="6"/>
-      <path d="M38 118 L40 78 L36 52 Q50 44 64 52 L60 78 L62 118 Z"/>
-      <circle cx="50" cy="34" r="12"/>
-      <path d="M36 58 Q22 70 28 92" fill="none"/>
-      <path d="M64 58 Q80 68 74 96" fill="none"/>
+    <g fill="none" stroke="#fff8ec" stroke-width="1.15" stroke-linecap="square" stroke-linejoin="miter">
+      <path d="${corners}"/>
+      <path class="camera-peana-linea" d="M12 90 H88"/>
     </g>
   `;
   return svg;
@@ -171,11 +168,10 @@ function figureSilhouette() {
 
 function overlayGuide(kind) {
   const wrap = h('div', { class: `camera-guia camera-guia-${kind}`, dataset: { testid: `overlay-${kind}` } });
-  wrap.append(h('p', { class: 'camera-guia-texto', text: TEXTOS[kind] || TEXTOS.frontal }));
   if (kind === 'pinturas') {
     wrap.append(h('div', { class: 'camera-guia-rect', 'aria-hidden': 'true' }));
   } else {
-    wrap.append(figureSilhouette());
+    wrap.append(figureFrame());
   }
   return wrap;
 }
@@ -347,6 +343,11 @@ export async function openCamera({
   });
 
   const overlayWrap = h('div', { class: 'camera-overlay', dataset: { testid: 'camara-overlay' } });
+  const hint = h('p', {
+    class: 'camera-ayuda',
+    dataset: { testid: 'camara-ayuda' },
+    text: TEXTOS[kind] || TEXTOS.frontal,
+  });
   const refImg = referenceUrl
     ? h('img', {
       class: 'camera-ref',
@@ -415,6 +416,7 @@ export async function openCamera({
   const stage = h('div', { class: 'camera-stage', dataset: { testid: 'camara-stage' } }, video, previewImg, overlayWrap, warningBox);
   root.append(
     h('div', { class: 'camera-top' }, h('strong', { text: TITULOS[kind] || 'Hacer foto' }), closeBtn),
+    hint,
     stage,
     liveBar,
     previewBar,
@@ -439,6 +441,7 @@ export async function openCamera({
     overlayWrap.replaceChildren();
     overlayToggle.textContent = overlayOn ? 'Ocultar guía' : 'Mostrar guía';
     overlayToggle.setAttribute('aria-pressed', overlayOn ? 'true' : 'false');
+    hint.hidden = !overlayOn || mode !== 'live';
     if (!overlayOn || mode !== 'live') {
       overlayWrap.hidden = true;
       return;
@@ -471,6 +474,7 @@ export async function openCamera({
     liveBar.hidden = true;
     previewBar.hidden = false;
     overlayWrap.hidden = true;
+    hint.hidden = true;
     useBtn.disabled = true;
     stopStream(stream);
     stream = null;

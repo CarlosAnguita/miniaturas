@@ -48,14 +48,19 @@ test.describe('cola de envíos con API simulada', () => {
     mock.gate.offline = true;
     await context.setOffline(true);
     await page.getByTestId('enviar-pinturas').click();
-    await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
-    await expect(page.getByTestId('fotos-pendientes')).toContainText('Pendiente de enviar');
+    await expect(page.getByTestId('espera-pendiente')).toBeVisible();
+    await expect(page.getByTestId('espera-pendiente')).toContainText('Pendiente de enviar');
     await expect(page.getByTestId('espera-pendiente')).toContainText('vuelva la conexión');
+    await expect(page.getByText('Pendiente de enviar: se enviará solo cuando vuelva la conexión')).toHaveCount(1);
+    await expect(page.locator('.brand span')).toHaveText('Aún no se ha enviado');
+    await expect(page.getByTestId('reintentar-fotos')).toBeVisible();
+    await expect(page.getByTestId('descartar-envio')).toBeVisible();
     await expect(page.getByText('Pincelín está trabajando')).toHaveCount(0);
     expect(fotosYSolicitudes(mock).sols).toHaveLength(0);
 
     await page.reload();
-    await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    await expect(page.getByTestId('espera-pendiente')).toBeVisible();
+    await expect(page.locator('.brand span')).toHaveText('Aún no se ha enviado');
     mock.gate.offline = false;
     await context.setOffline(false);
     await expect.poll(() => fotosYSolicitudes(mock).sols.length).toBe(1);
@@ -66,7 +71,12 @@ test.describe('cola de envíos con API simulada', () => {
     expect(writes.filter((p) => p.startsWith('solicitudes/')).length).toBe(1);
     expect(writes.findIndex((p) => p.startsWith('fotos/'))).toBeLessThan(writes.findIndex((p) => p.startsWith('solicitudes/')));
     expect(sols).toHaveLength(1);
-    await expect(page.getByTestId('fotos-pendientes')).toHaveCount(0);
+    await expect(page.getByTestId('espera-pendiente')).toHaveCount(0);
+    await expect.poll(async () => {
+      const sub = page.locator('.brand span');
+      if (await sub.count()) return (await sub.textContent()) !== 'Aún no se ha enviado';
+      return true;
+    }).toBe(true);
   });
 
   test('guía: sin red, recarga y al volver la red sube fotos, proyecto y solicitud en orden', async ({ page, context }) => {
@@ -83,13 +93,15 @@ test.describe('cola de envíos con API simulada', () => {
     mock.gate.offline = true;
     await context.setOffline(true);
     await page.getByTestId('enviar-guia').click();
-    await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    await expect(page.getByTestId('espera-pendiente')).toBeVisible();
     await expect(page.getByTestId('espera-pendiente')).toContainText('vuelva la conexión');
+    await expect(page.getByText('Pendiente de enviar: se enviará solo cuando vuelva la conexión')).toHaveCount(1);
+    await expect(page.locator('.brand span')).toHaveText('Aún no se ha enviado');
     await expect(page.getByText('Pincelín está trabajando')).toHaveCount(0);
     expect([...mock.files.keys()].filter((k) => k.startsWith('solicitudes/') && k.endsWith('.json'))).toHaveLength(0);
 
     await page.reload();
-    await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    await expect(page.getByTestId('espera-pendiente')).toBeVisible();
     mock.gate.offline = false;
     await context.setOffline(false);
     await expect.poll(() => [...mock.files.keys()].filter((k) => k.startsWith('solicitudes/') && k.endsWith('.json')).length).toBe(1);
@@ -109,7 +121,12 @@ test.describe('cola de envíos con API simulada', () => {
     const firstSol = writes.findIndex((p) => p.startsWith('solicitudes/'));
     expect(lastFoto).toBeLessThan(firstProy);
     expect(firstProy).toBeLessThan(firstSol);
-    await expect(page.getByTestId('fotos-pendientes')).toHaveCount(0);
+    await expect(page.getByTestId('espera-pendiente')).toHaveCount(0);
+    await expect.poll(async () => {
+      const sub = page.locator('.brand span');
+      if (await sub.count()) return (await sub.textContent()) !== 'Aún no se ha enviado';
+      return true;
+    }).toBe(true);
   });
 
   test('un token caducado deja el envío en cola y muestra el motivo real', async ({ page }) => {
@@ -120,11 +137,14 @@ test.describe('cola de envíos con API simulada', () => {
     await page.getByTestId('foto-botes').click();
     await page.getByTestId('botes-input').setInputFiles(path.join(fixtures, 'botes.png'));
     await page.getByTestId('enviar-pinturas').click();
-    await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    await expect(page.getByTestId('espera-pendiente')).toBeVisible();
     await expect(page.getByTestId('envio-motivo')).toContainText('token');
     await expect(page.getByTestId('espera-pendiente')).toContainText('token');
-    await expect(page.getByTestId('fotos-pendientes')).not.toContainText('vuelva la conexión');
+    await expect(page.getByText(/token no es válido|caducado/i)).toHaveCount(1);
+    await expect(page.locator('.brand span')).toHaveText('Aún no se ha enviado');
     await expect(page.getByTestId('espera-pendiente')).not.toContainText('vuelva la conexión');
+    await expect(page.getByTestId('reintentar-fotos')).toBeVisible();
+    await expect(page.getByTestId('descartar-envio')).toBeVisible();
     await page.waitForTimeout(2500);
     await expect(page.getByTestId('envio-motivo')).toContainText('token');
     expect(fotosYSolicitudes(mock).sols).toHaveLength(0);
