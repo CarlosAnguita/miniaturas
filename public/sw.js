@@ -35,7 +35,11 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => cached || caches.match('./index.html') || caches.match('./'));
+        .catch(() => {
+          if (cached) return cached;
+          if (req.mode === 'navigate') return caches.match('./index.html') || caches.match('./');
+          return Response.error();
+        });
       return cached || fetched;
     }),
   );

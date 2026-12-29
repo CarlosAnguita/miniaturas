@@ -2,6 +2,9 @@ import { h } from '../lib/dom.js';
 import { analyzePhotoBlob } from '../lib/photo-quality.js';
 
 const OVERLAY_KEY = 'miniaturas.camara.overlay';
+const VIDEO_TIMEOUT_MS = 8000;
+const RES_IDEAL = 1920;
+const RES_MAX = 2560;
 
 const TEXTOS = {
   frontal: 'Encuadra la figura entera con la peana y un poco de margen',
@@ -9,7 +12,14 @@ const TEXTOS = {
   pinturas: 'Que la etiqueta se lea y el tapón no tape el nombre',
 };
 
+const TITULOS = {
+  frontal: 'Foto frontal de la figura',
+  trasera: 'Foto trasera de la figura',
+  pinturas: 'Foto de los botes',
+};
+
 let active = null;
+let opening = false;
 
 export function overlayEnabled() {
   try {
@@ -40,14 +50,23 @@ function stopStream(stream) {
   }
 }
 
-async function pickBestResolution(track) {
-  const caps = track.getCapabilities?.();
-  if (!caps?.width?.max || !caps?.height?.max) return;
+function isPermissionDenied(err) {
+  const name = err?.name || '';
+  return name === 'NotAllowedError' || name === 'PermissionDeniedError';
+}
+
+async function tuneTrack(track) {
+  const caps = track.getCapabilities?.() || {};
+  const next = {};
+  if (caps.focusMode && caps.focusMode.includes('continuous')) {
+    next.focusMode = 'continuous';
+  }
+  const maxW = Math.min(RES_MAX, caps.width?.max || RES_MAX);
+  const maxH = Math.min(RES_MAX, caps.height?.max || RES_MAX);
+  next.width = { ideal: Math.min(RES_IDEAL, maxW) };
+  next.height = { ideal: Math.min(RES_IDEAL, maxH) };
   try {
-    await track.applyConstraints({
-      width: { ideal: caps.width.max },
-      height: { ideal: caps.height.max },
-    });
+    await track.applyConstraints(next);
   } catch {
     /* keep current */
   }
@@ -55,8 +74,15 @@ async function pickBestResolution(track) {
 
 async function openStream() {
   const attempts = [
-    { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1920 } } },
-    { audio: false, video: { facingMode: 'environment' } },
+    {
+      audio: false,
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: RES_IDEAL, max: RES_MAX },
+        height: { ideal: RES_IDEAL, max: RES_MAX },
+      },
+    },
+    { audio: false, video: { facingMode: { ideal: 'environment' } } },
     { audio: false, video: true },
   ];
   let lastError = null;
@@ -64,18 +90,23 @@ async function openStream() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       const track = stream.getVideoTracks()[0];
-      if (track) await pickBestResolution(track);
+      if (track) await tuneTrack(track);
       return stream;
     } catch (err) {
       lastError = err;
+      if (isPermissionDenied(err)) throw err;
     }
   }
   throw lastError || new Error('No se ha podido abrir la cámara.');
 }
 
-function waitForVideo(video) {
+function waitForVideo(video, timeoutMs = VIDEO_TIMEOUT_MS) {
   if (video.readyState >= 2 && video.videoWidth) return Promise.resolve();
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('La cámara ha tardado demasiado en iniciar.'));
+    }, timeoutMs);
     const onReady = () => {
       cleanup();
       resolve();
@@ -85,6 +116,7 @@ function waitForVideo(video) {
       reject(new Error('No se ha podido iniciar el visor.'));
     };
     const cleanup = () => {
+      clearTimeout(timer);
       video.removeEventListener('loadeddata', onReady);
       video.removeEventListener('error', onError);
     };
@@ -119,55 +151,135 @@ function figureSilhouette() {
   svg.setAttribute('class', 'camera-silueta');
   svg.setAttribute('aria-hidden', 'true');
   svg.innerHTML = `
-    <ellipse cx="50" cy="128" rx="28" ry="6" fill="none" stroke="rgba(255,248,236,0.92)" stroke-width="1.6"/>
-    <path d="M38 118 L40 78 L36 52 Q50 44 64 52 L60 78 L62 118 Z" fill="rgba(255,248,236,0.12)" stroke="rgba(255,248,236,0.92)" stroke-width="1.6"/>
-    <circle cx="50" cy="34" r="12" fill="rgba(255,248,236,0.12)" stroke="rgba(255,248,236,0.92)" stroke-width="1.6"/>
-    <path d="M36 58 Q22 70 28 92" fill="none" stroke="rgba(255,248,236,0.85)" stroke-width="1.6"/>
-    <path d="M64 58 Q80 68 74 96" fill="none" stroke="rgba(255,248,236,0.85)" stroke-width="1.6"/>
+    <g fill="none" stroke="#1a120c" stroke-width="3.2" stroke-linejoin="round">
+      <ellipse cx="50" cy="128" rx="28" ry="6"/>
+      <path d="M38 118 L40 78 L36 52 Q50 44 64 52 L60 78 L62 118 Z"/>
+      <circle cx="50" cy="34" r="12"/>
+      <path d="M36 58 Q22 70 28 92"/>
+      <path d="M64 58 Q80 68 74 96"/>
+    </g>
+    <g fill="rgba(255,248,236,0.10)" stroke="#fff8ec" stroke-width="1.5" stroke-linejoin="round">
+      <ellipse cx="50" cy="128" rx="28" ry="6"/>
+      <path d="M38 118 L40 78 L36 52 Q50 44 64 52 L60 78 L62 118 Z"/>
+      <circle cx="50" cy="34" r="12"/>
+      <path d="M36 58 Q22 70 28 92" fill="none"/>
+      <path d="M64 58 Q80 68 74 96" fill="none"/>
+    </g>
   `;
   return svg;
 }
 
 function overlayGuide(kind) {
   const wrap = h('div', { class: `camera-guia camera-guia-${kind}`, dataset: { testid: `overlay-${kind}` } });
+  wrap.append(h('p', { class: 'camera-guia-texto', text: TEXTOS[kind] || TEXTOS.frontal }));
   if (kind === 'pinturas') {
     wrap.append(h('div', { class: 'camera-guia-rect', 'aria-hidden': 'true' }));
   } else {
     wrap.append(figureSilhouette());
   }
-  wrap.append(h('p', { class: 'camera-guia-texto', text: TEXTOS[kind] || TEXTOS.frontal }));
   return wrap;
 }
 
-function tipsBlock() {
+function tipsBlock(kind) {
+  const items = [
+    h('li', { text: 'Luz difusa neutra: ventana sin sol directo o lámpara blanca.' }),
+    h('li', { text: 'Fondo liso claro o gris.' }),
+    h('li', { text: 'Sin flash.' }),
+  ];
+  if (kind !== 'pinturas') {
+    items.push(h('li', { text: 'Cámara a la altura de la figura y paralela.' }));
+  }
   return h(
     'details',
     { class: 'camera-tips', dataset: { testid: 'camara-consejos' } },
     h('summary', { text: 'Consejos para la foto' }),
-    h(
-      'ul',
-      {},
-      h('li', { text: 'Luz difusa neutra: ventana sin sol directo o lámpara blanca.' }),
-      h('li', { text: 'Fondo liso claro o gris.' }),
-      h('li', { text: 'Sin flash.' }),
-      h('li', { text: 'Cámara a la altura de la figura y paralela.' }),
-    ),
+    h('ul', {}, ...items),
   );
+}
+
+function videoContentBox(video, stage) {
+  const stageRect = stage.getBoundingClientRect();
+  const viewRect = video.getBoundingClientRect();
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (!vw || !vh || !viewRect.width || !viewRect.height) {
+    return {
+      left: viewRect.left - stageRect.left,
+      top: viewRect.top - stageRect.top,
+      width: viewRect.width,
+      height: viewRect.height,
+    };
+  }
+  const scale = Math.min(viewRect.width / vw, viewRect.height / vh);
+  const width = vw * scale;
+  const height = vh * scale;
+  return {
+    left: viewRect.left - stageRect.left + (viewRect.width - width) / 2,
+    top: viewRect.top - stageRect.top + (viewRect.height - height) / 2,
+    width,
+    height,
+  };
 }
 
 function closeActive() {
   if (!active) return;
-  const { root, stream, previewUrl, onKey, prevOverflow } = active;
-  stopStream(stream);
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  document.removeEventListener('keydown', onKey);
-  document.body.style.overflow = prevOverflow;
-  root.remove();
+  const current = active;
   active = null;
+  current.closed = true;
+  stopStream(current.stream);
+  current.stream = null;
+  if (current.previewUrl) URL.revokeObjectURL(current.previewUrl);
+  document.removeEventListener('keydown', current.onKey);
+  window.removeEventListener('resize', current.onResize);
+  document.body.style.overflow = current.prevOverflow;
+  current.root.remove();
 }
 
 export function closeCamera() {
   closeActive();
+}
+
+function showFallbackNotice({ fallbackInput, message }) {
+  closeActive();
+  const prevOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+  const root = h('div', {
+    class: 'camera-layer camera-fallback',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': 'Cámara no disponible',
+    dataset: { testid: 'camara-fallback' },
+  });
+  const closeBtn = h('button', {
+    class: 'camera-close',
+    type: 'button',
+    'aria-label': 'Cerrar',
+    text: '×',
+    onClick: () => {
+      document.body.style.overflow = prevOverflow;
+      root.remove();
+    },
+  });
+  const useNative = h('button', {
+    class: 'btn primary block',
+    type: 'button',
+    dataset: { testid: 'camara-usar-nativa' },
+    text: 'Usar la cámara del móvil',
+    onClick: () => {
+      document.body.style.overflow = prevOverflow;
+      root.remove();
+      fallbackInput?.click();
+    },
+  });
+  root.append(
+    h('div', { class: 'camera-top' }, h('strong', { text: 'No se ha podido abrir el visor' }), closeBtn),
+    h('div', { class: 'camera-fallback-body' },
+      h('p', { text: message || 'La cámara de la app no está disponible. Puedes usar la cámara del sistema.' }),
+      useNative,
+    ),
+  );
+  document.body.append(root);
+  useNative.focus();
 }
 
 export async function openCamera({
@@ -176,18 +288,30 @@ export async function openCamera({
   fallbackInput = null,
   onUse,
 } = {}) {
+  if (opening || active) return { fallback: false, busy: true };
+  opening = true;
   closeActive();
 
   if (!cameraAvailable()) {
-    fallbackInput?.click();
+    opening = false;
+    showFallbackNotice({
+      fallbackInput,
+      message: 'Este navegador no permite el visor de la app. Usa la cámara del móvil.',
+    });
     return { fallback: true };
   }
 
   let stream;
   try {
     stream = await openStream();
-  } catch {
-    fallbackInput?.click();
+  } catch (err) {
+    opening = false;
+    showFallbackNotice({
+      fallbackInput,
+      message: isPermissionDenied(err)
+        ? 'No hay permiso para la cámara de la app. Pulsa el botón para usar la cámara del móvil.'
+        : 'No se ha podido abrir la cámara de la app. Pulsa el botón para usar la cámara del móvil.',
+    });
     return { fallback: true };
   }
 
@@ -198,7 +322,7 @@ export async function openCamera({
     class: 'camera-layer',
     role: 'dialog',
     'aria-modal': 'true',
-    'aria-label': 'Cámara',
+    'aria-label': TITULOS[kind] || 'Cámara',
     dataset: { testid: 'camara-visor' },
   });
 
@@ -260,7 +384,7 @@ export async function openCamera({
     dataset: { testid: 'camara-overlay-toggle' },
   });
 
-  const liveBar = h('div', { class: 'camera-live-bar' }, overlayToggle, tipsBlock(), shutter);
+  const liveBar = h('div', { class: 'camera-live-bar' }, overlayToggle, tipsBlock(kind), shutter);
   const previewBar = h('div', {
     class: 'camera-preview-bar',
     hidden: true,
@@ -284,7 +408,7 @@ export async function openCamera({
 
   const stage = h('div', { class: 'camera-stage' }, video, previewImg, overlayWrap, warningBox);
   root.append(
-    h('div', { class: 'camera-top' }, h('strong', { text: 'Hacer foto' }), closeBtn),
+    h('div', { class: 'camera-top' }, h('strong', { text: TITULOS[kind] || 'Hacer foto' }), closeBtn),
     stage,
     liveBar,
     previewBar,
@@ -295,6 +419,16 @@ export async function openCamera({
   let previewUrl = '';
   let mode = 'live';
 
+  function placeOverlay() {
+    const box = videoContentBox(video, stage);
+    overlayWrap.style.left = `${box.left}px`;
+    overlayWrap.style.top = `${box.top}px`;
+    overlayWrap.style.width = `${box.width}px`;
+    overlayWrap.style.height = `${box.height}px`;
+    overlayWrap.style.right = 'auto';
+    overlayWrap.style.bottom = 'auto';
+  }
+
   function paintOverlay() {
     overlayWrap.replaceChildren();
     overlayToggle.textContent = overlayOn ? 'Ocultar guía' : 'Mostrar guía';
@@ -304,6 +438,7 @@ export async function openCamera({
       return;
     }
     overlayWrap.hidden = false;
+    placeOverlay();
     if (kind === 'trasera' && refImg) overlayWrap.append(refImg);
     overlayWrap.append(overlayGuide(kind));
   }
@@ -354,11 +489,17 @@ export async function openCamera({
   }
 
   async function restartStream() {
-    stream = await openStream();
+    const next = await openStream();
+    if (!active || active.closed || active.root !== root) {
+      stopStream(next);
+      return false;
+    }
+    stream = next;
     video.srcObject = stream;
-    if (active) active.stream = stream;
+    active.stream = stream;
     await video.play().catch(() => {});
     await waitForVideo(video);
+    return true;
   }
 
   const onKey = (ev) => {
@@ -366,6 +507,9 @@ export async function openCamera({
       ev.preventDefault();
       closeActive();
     }
+  };
+  const onResize = () => {
+    if (mode === 'live') placeOverlay();
   };
 
   overlayToggle.addEventListener('click', () => {
@@ -393,11 +537,14 @@ export async function openCamera({
   repeatBtn.addEventListener('click', async () => {
     capturedBlob = null;
     try {
-      await restartStream();
-      showLive();
+      const ok = await restartStream();
+      if (ok) showLive();
     } catch {
       closeActive();
-      fallbackInput?.click();
+      showFallbackNotice({
+        fallbackInput,
+        message: 'No se ha podido reabrir el visor. Pulsa el botón para usar la cámara del móvil.',
+      });
     }
   });
 
@@ -410,15 +557,21 @@ export async function openCamera({
 
   document.body.append(root);
   document.addEventListener('keydown', onKey);
-  active = { root, stream, previewUrl, onKey, prevOverflow };
+  window.addEventListener('resize', onResize);
+  active = { root, stream, previewUrl, onKey, prevOverflow, onResize, closed: false };
+  opening = false;
 
   paintOverlay();
   try {
     await video.play();
     await waitForVideo(video);
+    placeOverlay();
   } catch {
     closeActive();
-    fallbackInput?.click();
+    showFallbackNotice({
+      fallbackInput,
+      message: 'El visor no ha llegado a iniciar. Pulsa el botón para usar la cámara del móvil.',
+    });
     return { fallback: true };
   }
   closeBtn.focus();

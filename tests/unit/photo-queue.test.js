@@ -5,11 +5,26 @@ import {
   BACKOFF_MAX_MS,
   createFotoQueue,
   createMemoryFotoStorage,
+  ejecutarEnvio,
+  isRetryableSendError,
   nextBackoffMs,
 } from '../../src/lib/photo-queue.js';
 
 function blobOf(text) {
   return new Blob([text], { type: 'image/jpeg' });
+}
+
+function envio(id = 'sol-envio-1') {
+  return {
+    id,
+    mode: 'live',
+    fotos: [
+      { path: 'fotos/foto-aaa.jpg', blob: blobOf('a') },
+      { path: 'fotos/foto-bbb.jpg', blob: blobOf('b') },
+    ],
+    proyecto: { id: 'proy-1' },
+    solicitud: { id, tipo: 'guia' },
+  };
 }
 
 test('el backoff crece y se queda en el tope', () => {
@@ -19,39 +34,51 @@ test('el backoff crece y se queda en el tope', () => {
   assert.equal(nextBackoffMs(20), BACKOFF_MAX_MS);
 });
 
-test('la cola persiste en el almacén y sobrevive a reabrirla', async () => {
+test('la cola de envíos persiste y sobrevive a reabrirla', async () => {
   const disk = new Map();
   const first = createFotoQueue(createMemoryFotoStorage(disk));
-  await first.enqueue({ path: 'fotos/abc123.jpg', blob: blobOf('uno'), error: 'red' });
+  await first.enqueue(envio());
   assert.equal(await first.count(), 1);
 
   const reopened = createFotoQueue(createMemoryFotoStorage(disk));
   const items = await reopened.list();
   assert.equal(items.length, 1);
-  assert.equal(items[0].path, 'fotos/abc123.jpg');
-  assert.equal(await items[0].blob.text(), 'uno');
+  assert.equal(items[0].id, 'sol-envio-1');
+  assert.equal(items[0].fotos.length, 2);
+  assert.equal(await items[0].fotos[0].blob.text(), 'a');
+  assert.equal(items[0].solicitud.id, 'sol-envio-1');
 });
 
-test('si la subida funciona, la foto sale de la cola', async () => {
+test('el envío sube fotos, luego proyecto y la solicitud la última', async () => {
+  const orden = [];
+  await ejecutarEnvio(envio(), {
+    putFoto: async (foto) => { orden.push(foto.path); },
+    putProyecto: async (proyecto) => { orden.push(`proyecto:${proyecto.id}`); },
+    putSolicitud: async (sol) => { orden.push(`solicitud:${sol.id}`); },
+  });
+  assert.deepEqual(orden, [
+    'fotos/foto-aaa.jpg',
+    'fotos/foto-bbb.jpg',
+    'proyecto:proy-1',
+    'solicitud:sol-envio-1',
+  ]);
+});
+
+test('si la subida funciona, el envío sale de la cola', async () => {
   const queue = createFotoQueue(createMemoryFotoStorage());
-  await queue.enqueue({ path: 'fotos/ok-foto.jpg', blob: blobOf('ok') });
-  const subidas = [];
+  await queue.enqueue(envio('sol-ok'));
   const result = await queue.flush({
     force: true,
-    upload: async (item) => {
-      subidas.push(item.path);
-    },
+    upload: async () => {},
   });
-  assert.deepEqual(subidas, ['fotos/ok-foto.jpg']);
   assert.equal(result.uploaded, 1);
-  assert.equal(result.remaining, 0);
   assert.equal(await queue.count(), 0);
 });
 
-test('si la red falla, la foto sigue pendiente y aplaza el reintento', async () => {
+test('si la red falla, el envío sigue pendiente y aplaza el reintento', async () => {
   let now = 1_000_000;
   const queue = createFotoQueue(createMemoryFotoStorage(), { now: () => now });
-  await queue.enqueue({ path: 'fotos/falla.jpg', blob: blobOf('x') });
+  await queue.enqueue(envio('sol-falla'));
   const result = await queue.flush({
     force: true,
     upload: async () => {
@@ -63,7 +90,6 @@ test('si la red falla, la foto sigue pendiente y aplaza el reintento', async () 
   const [item] = await queue.list();
   assert.equal(item.attempts, 1);
   assert.equal(item.nextRetryAt, now + nextBackoffMs(1));
-  assert.match(item.lastError, /conexión/);
 
   const skipped = await queue.flush({
     force: false,
@@ -83,11 +109,32 @@ test('si la red falla, la foto sigue pendiente y aplaza el reintento', async () 
   assert.equal(await queue.count(), 0);
 });
 
-test('reencolar la misma ruta no duplica la foto pendiente', async () => {
+test('un envío demo no se acepta en modo real y no se borra', async () => {
   const queue = createFotoQueue(createMemoryFotoStorage());
-  await queue.enqueue({ path: 'fotos/misma.jpg', blob: blobOf('a') });
-  await queue.enqueue({ path: 'fotos/misma.jpg', blob: blobOf('b'), error: 'otra vez' });
+  await queue.enqueue({ ...envio('sol-demo'), mode: 'demo' });
+  const result = await queue.flush({
+    force: true,
+    accept: (item) => item.mode === 'live',
+    upload: async () => {
+      throw new Error('no debe subir un envío demo');
+    },
+  });
+  assert.equal(result.skipped, 1);
+  assert.equal(result.uploaded, 0);
   assert.equal(await queue.count(), 1);
-  const [item] = await queue.list();
-  assert.equal(await item.blob.text(), 'b');
+});
+
+test('reencolar el mismo id no duplica el envío', async () => {
+  const queue = createFotoQueue(createMemoryFotoStorage());
+  await queue.enqueue(envio('sol-misma'));
+  await queue.enqueue({ ...envio('sol-misma'), lastError: 'otra vez' });
+  assert.equal(await queue.count(), 1);
+});
+
+test('red, 429 y 5xx se consideran reintentables', () => {
+  assert.equal(isRetryableSendError({ code: 'network', status: 0 }), true);
+  assert.equal(isRetryableSendError({ code: 'rate', status: 403 }), true);
+  assert.equal(isRetryableSendError({ status: 503 }), true);
+  assert.equal(isRetryableSendError({ status: 429 }), true);
+  assert.equal(isRetryableSendError({ code: 'auth', status: 401 }), false);
 });

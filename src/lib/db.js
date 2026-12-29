@@ -1,5 +1,5 @@
 const DB_NAME = 'miniaturas-v1';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -9,6 +9,7 @@ function openDb() {
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
       if (!db.objectStoreNames.contains('fotos')) db.createObjectStore('fotos');
       if (!db.objectStoreNames.contains('cola-fotos')) db.createObjectStore('cola-fotos');
+      if (!db.objectStoreNames.contains('cola-envios')) db.createObjectStore('cola-envios');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -73,19 +74,19 @@ export async function deleteFoto(path) {
   return withStore('fotos', 'readwrite', (os) => reqToPromise(os.delete(path)));
 }
 
-export function createIdbFotoStorage() {
+export function createIdbEnvioStorage() {
   return {
     async put(item) {
-      return withStore('cola-fotos', 'readwrite', (os) => reqToPromise(os.put(item, item.path)));
+      return withStore('cola-envios', 'readwrite', (os) => reqToPromise(os.put(item, item.id)));
     },
-    async get(path) {
-      return withStore('cola-fotos', 'readonly', (os) => reqToPromise(os.get(path)));
+    async get(id) {
+      return withStore('cola-envios', 'readonly', (os) => reqToPromise(os.get(id)));
     },
     async getAll() {
-      return withStore('cola-fotos', 'readonly', (os) => reqToPromise(os.getAll()));
+      return withStore('cola-envios', 'readonly', (os) => reqToPromise(os.getAll()));
     },
-    async delete(path) {
-      return withStore('cola-fotos', 'readwrite', (os) => reqToPromise(os.delete(path)));
+    async delete(id) {
+      return withStore('cola-envios', 'readwrite', (os) => reqToPromise(os.delete(id)));
     },
   };
 }

@@ -5,11 +5,11 @@ export const ANALISIS_LADO = 1000;
 export const LUMINANCIA_OSCURA = 42;
 
 /**
- * Varianza del Laplaciano por debajo de la cual la foto se considera borrosa.
- * Calibrado sobre el lado largo de ~1000 px: una foto nítida de miniatura
- * suele superar varios cientos; un desenfoque fuerte queda por debajo.
+ * Umbral conservador de nitidez por bloques en la zona central.
+ * Una figura nítida sobre fondo liso puede tener varianza global baja;
+ * se usan los bloques más nítidos del centro, calibrado a ~1000 px.
  */
-export const LAPLACIANO_VAR_MIN = 90;
+export const LAPLACIANO_VAR_MIN = 55;
 
 export function toGrayscale(data, width, height) {
   const gray = new Float32Array(width * height);
@@ -48,13 +48,60 @@ export function laplacianVariance(gray, width, height) {
   return sumSq / n - mean * mean;
 }
 
+function blockVariance(gray, width, x0, y0, x1, y1) {
+  let sum = 0;
+  let sumSq = 0;
+  let n = 0;
+  const left = Math.max(1, x0);
+  const top = Math.max(1, y0);
+  const right = Math.min(width - 2, x1);
+  const height = gray.length / width;
+  const bottom = Math.min(height - 2, y1);
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      const i = y * width + x;
+      const v = -4 * gray[i] + gray[i - 1] + gray[i + 1] + gray[i - width] + gray[i + width];
+      sum += v;
+      sumSq += v * v;
+      n += 1;
+    }
+  }
+  if (!n) return 0;
+  const mean = sum / n;
+  return sumSq / n - mean * mean;
+}
+
+/** Nitidez de la zona central: media de los bloques más nítidos. */
+export function sharpnessScore(gray, width, height) {
+  const x0 = Math.floor(width * 0.18);
+  const x1 = Math.ceil(width * 0.82);
+  const y0 = Math.floor(height * 0.12);
+  const y1 = Math.ceil(height * 0.88);
+  const cols = 4;
+  const rows = 6;
+  const bw = Math.max(8, Math.floor((x1 - x0) / cols));
+  const bh = Math.max(8, Math.floor((y1 - y0) / rows));
+  const scores = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const bx0 = x0 + col * bw;
+      const by0 = y0 + row * bh;
+      scores.push(blockVariance(gray, width, bx0, by0, bx0 + bw, by0 + bh));
+    }
+  }
+  scores.sort((a, b) => b - a);
+  const top = scores.slice(0, Math.max(3, Math.ceil(scores.length * 0.25)));
+  if (!top.length) return laplacianVariance(gray, width, height);
+  return top.reduce((a, b) => a + b, 0) / top.length;
+}
+
 export function analyzeImageData(imageData) {
   const width = imageData.width;
   const height = imageData.height;
   const data = imageData.data;
   const luminance = meanLuminance(data, width, height);
   const gray = toGrayscale(data, width, height);
-  const variance = laplacianVariance(gray, width, height);
+  const variance = sharpnessScore(gray, width, height);
   const dark = luminance < LUMINANCIA_OSCURA;
   const blurry = variance < LAPLACIANO_VAR_MIN;
   const warnings = [];

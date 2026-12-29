@@ -62,6 +62,46 @@ test('un damero nítido tiene varianza del Laplaciano alta', () => {
   assert.equal(result.blurry, false);
 });
 
+test('una figura nítida sobre fondo liso no se marca borrosa', () => {
+  const img = makeImage(240, 320, (x, y) => {
+    const inFigure = x > 90 && x < 150 && y > 40 && y < 280;
+    if (!inFigure) return [214, 206, 190];
+    const edge = x === 91 || x === 149 || y === 41 || y === 279 || (y > 70 && y < 78);
+    return edge ? [30, 28, 24] : [70, 96, 82];
+  });
+  const result = analyzeImageData(img);
+  assert.equal(result.blurry, false, `nitidez ${result.variance}`);
+});
+
+test('la misma figura desenfocada sí se marca borrosa', () => {
+  const sharp = makeImage(240, 320, (x, y) => {
+    const inFigure = x > 90 && x < 150 && y > 40 && y < 280;
+    if (!inFigure) return [214, 206, 190];
+    const edge = x === 91 || x === 149 || y === 41 || y === 279;
+    return edge ? [30, 28, 24] : [70, 96, 82];
+  });
+  const blur = makeImage(240, 320, (x, y) => {
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    for (let dy = -6; dy <= 6; dy += 1) {
+      for (let dx = -6; dx <= 6; dx += 1) {
+        const xx = Math.min(239, Math.max(0, x + dx));
+        const yy = Math.min(319, Math.max(0, y + dy));
+        const i = (yy * 240 + xx) * 4;
+        r += sharp.data[i];
+        g += sharp.data[i + 1];
+        b += sharp.data[i + 2];
+        n += 1;
+      }
+    }
+    return [r / n, g / n, b / n];
+  });
+  const result = analyzeImageData(blur);
+  assert.equal(result.blurry, true, `nitidez ${result.variance}`);
+});
+
 test('una imagen lisa o muy suave se detecta como borrosa', () => {
   const img = makeImage(80, 80, (x) => {
     const v = 120 + Math.round(8 * Math.sin(x / 18));

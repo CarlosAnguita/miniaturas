@@ -10,33 +10,32 @@ export function createMemoryFotoStorage(seed = new Map()) {
   const map = seed;
   return {
     async put(item) {
-      map.set(item.path, { ...item });
+      map.set(item.id, { ...item });
     },
-    async get(path) {
-      const item = map.get(path);
+    async get(id) {
+      const item = map.get(id);
       return item ? { ...item } : null;
     },
     async getAll() {
       return [...map.values()].map((item) => ({ ...item }));
     },
-    async delete(path) {
-      map.delete(path);
+    async delete(id) {
+      map.delete(id);
     },
     _map: map,
   };
 }
 
 export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
-  async function enqueue({ path, blob, error = '' }) {
-    if (!path || !blob) throw new Error('Falta la foto pendiente.');
-    const prev = await storage.get(path);
+  async function enqueue(entry) {
+    if (!entry?.id) throw new Error('Falta el envío pendiente.');
+    const prev = await storage.get(entry.id);
     const item = {
-      path,
-      blob,
-      createdAt: prev?.createdAt || now(),
+      ...entry,
+      createdAt: prev?.createdAt || entry.createdAt || now(),
       attempts: prev?.attempts || 0,
       nextRetryAt: now(),
-      lastError: error || prev?.lastError || '',
+      lastError: entry.lastError || prev?.lastError || '',
     };
     await storage.put(item);
     return item;
@@ -51,21 +50,26 @@ export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
     return (await storage.getAll()).length;
   }
 
-  async function remove(path) {
-    await storage.delete(path);
+  async function remove(id) {
+    await storage.delete(id);
   }
 
-  async function flush({ upload, force = false } = {}) {
+  async function flush({ upload, force = false, accept = () => true } = {}) {
     if (typeof upload !== 'function') throw new Error('Falta la función de subida.');
     const items = await list();
     const t = now();
     let uploaded = 0;
     let failed = 0;
+    let skipped = 0;
     for (const item of items) {
+      if (!accept(item)) {
+        skipped += 1;
+        continue;
+      }
       if (!force && item.nextRetryAt && item.nextRetryAt > t) continue;
       try {
         await upload(item);
-        await storage.delete(item.path);
+        await storage.delete(item.id);
         uploaded += 1;
       } catch (err) {
         const attempts = (item.attempts || 0) + 1;
@@ -73,16 +77,16 @@ export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
           ...item,
           attempts,
           nextRetryAt: now() + nextBackoffMs(attempts),
-          lastError: err?.message || 'No se ha podido subir la foto.',
+          lastError: err?.message || 'No se ha podido enviar.',
         });
         failed += 1;
       }
     }
-    return { uploaded, failed, remaining: await count() };
+    return { uploaded, failed, skipped, remaining: await count() };
   }
 
-  async function msUntilNextRetry() {
-    const items = await list();
+  async function msUntilNextRetry(accept = () => true) {
+    const items = (await list()).filter(accept);
     if (!items.length) return null;
     const t = now();
     let min = Infinity;
@@ -94,4 +98,22 @@ export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
   }
 
   return { enqueue, list, count, remove, flush, msUntilNextRetry };
+}
+
+export function isRetryableSendError(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (!err) return false;
+  if (err.code === 'network' || err.code === 'rate') return true;
+  const status = Number(err.status) || 0;
+  if (status === 429 || status >= 500) return true;
+  const msg = String(err.message || '');
+  return /conexión|network|failed to fetch|offline|limitado/i.test(msg);
+}
+
+export async function ejecutarEnvio(entry, api) {
+  for (const foto of entry.fotos || []) {
+    await api.putFoto(foto);
+  }
+  if (entry.proyecto) await api.putProyecto(entry.proyecto);
+  await api.putSolicitud(entry.solicitud);
 }
