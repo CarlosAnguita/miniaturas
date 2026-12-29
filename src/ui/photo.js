@@ -37,6 +37,7 @@ export function photoStage({
   foco = null,
   marcas = [],
   mode = 'result',
+  capa = 'ambas',
   onTap = null,
   editableHint = '',
 }) {
@@ -70,7 +71,9 @@ export function photoStage({
   });
 
   const wholeFigure = mode === 'guide' && Array.isArray(highlightZonas) && highlightZonas.length === 0;
-  if (!wholeFigure) {
+  const showZonas = capa !== 'luz';
+  const showLuz = capa !== 'zonas';
+  if (showZonas && !wholeFigure) {
     for (const zona of zonas) {
       const relevant = !highlightZonas || highlightZonas.length === 0 || highlightZonas.includes(zona.id);
       if (mode === 'guide' && highlightZonas && highlightZonas.length && !relevant) continue;
@@ -78,27 +81,25 @@ export function photoStage({
         if (forma.vista !== vista) continue;
         svg.append(
           formaNode(forma, {
-            fill: mode === 'guide' ? 'rgba(196,161,90,0.16)' : 'rgba(196,161,90,0.22)',
+            fill: 'none',
             stroke: '#e0c27a',
-            width: mode === 'guide' ? 0.012 : 0.008,
+            width: mode === 'guide' ? 0.012 : 0.01,
           }),
         );
       }
     }
   }
 
-  const showLuces = mode !== 'guide' || resaltar === 'luces' || !resaltar;
-  const showSombras = mode !== 'guide' || resaltar === 'sombras' || !resaltar;
-  if (showLuces && (mode !== 'guide' || resaltar === 'luces')) {
+  if (showLuz && (mode !== 'guide' || resaltar === 'luces')) {
     for (const forma of luces) {
       if (forma.vista !== vista) continue;
-      svg.append(formaNode(forma, { fill: 'rgba(255,236,180,0.18)', stroke: '#f3d48a', width: 0.01 }));
+      svg.append(formaNode(forma, { fill: 'rgba(255, 214, 140, 0.42)', stroke: 'none', width: 0 }));
     }
   }
-  if (showSombras && (mode !== 'guide' || resaltar === 'sombras')) {
+  if (showLuz && (mode !== 'guide' || resaltar === 'sombras')) {
     for (const forma of sombras) {
       if (forma.vista !== vista) continue;
-      svg.append(formaNode(forma, { fill: 'rgba(30,36,56,0.16)', stroke: '#8d97b0', width: 0.01 }));
+      svg.append(formaNode(forma, { fill: 'rgba(36, 44, 68, 0.38)', stroke: 'none', width: 0 }));
     }
   }
 

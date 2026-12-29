@@ -316,7 +316,7 @@ function maybeFinishDemoRequests() {
         tipo: 'pinturas',
         creada: nowIso(),
         estado: 'ok',
-        pinturas: demoClasificacion(),
+        pinturas: demoClasificacion('fotos/demo-botes.jpg'),
       });
     } else {
       state.respuestas[sol.id] = sanitizeRespuesta(demoGuiaRespuesta(sol.id));
@@ -393,18 +393,21 @@ export async function enterDemo() {
   setDemoMode(true);
   clearStoredToken();
   await restoreLocal();
-  if (!state.inventario.pinturas.length) {
+  const guiaDemo = state.respuestas['demo-sol-guia'];
+  const demoAntigua = !guiaDemo?.pasos?.some((paso) => paso.id === 'paso-borde-escudo');
+  if (!state.inventario.pinturas.length || demoAntigua) {
     await seedDemoPhotos(saveFoto);
     state.inventario = demoInventario();
     const proyecto = demoProyectoListo();
     const solicitud = demoSolicitudGuia();
-    state.proyectos[proyecto.id] = proyecto;
-    state.solicitudes[solicitud.id] = solicitud;
-    state.respuestas[solicitud.id] = sanitizeRespuesta(demoGuiaRespuesta(solicitud.id));
+    state.proyectos = { [proyecto.id]: proyecto };
+    state.solicitudes = { [solicitud.id]: solicitud };
+    state.respuestas = { [solicitud.id]: sanitizeRespuesta(demoGuiaRespuesta(solicitud.id)) };
     await persistLocal();
   }
   await ensureFoto('fotos/demo-frontal.jpg');
   await ensureFoto('fotos/demo-trasera.jpg');
+  await ensureFoto('fotos/demo-botes.jpg');
   emit();
 }
 
