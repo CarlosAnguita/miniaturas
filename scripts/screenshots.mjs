@@ -48,6 +48,7 @@ await page.goto(`${preview}/#/inventario/fotos`);
 await page.getByTestId('botes-input').setInputFiles(path.join(process.cwd(), 'tests/fixtures/botes.png'));
 await page.getByTestId('enviar-pinturas').click();
   await page.getByTestId('revision-pinturas').waitFor({ timeout: 15000 });
+  await page.locator('canvas.foto-recorte').first().waitFor();
   await page.waitForTimeout(500);
   await page.getByText('Posible duplicado de «Rojo estandarte»').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(200);

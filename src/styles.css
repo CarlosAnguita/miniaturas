@@ -137,6 +137,7 @@ input[type="file"] { width: 100%; }
   display: inline-flex; align-items: center; align-self: flex-start; width: max-content;
   min-height: 26px; padding: 2px 9px;
   border-radius: 999px; background: #efe4cf; font-size: 0.82rem; font-weight: 700;
+  white-space: nowrap; flex-shrink: 0;
 }
 .badge.warn { background: #f3d7a8; }
 .badge.bad { background: #f0c2b8; }
@@ -176,7 +177,7 @@ input[type="file"] { width: 100%; }
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
-.luz-brujula .btn { min-height: 48px; padding: 6px; font-size: 0.86rem; }
+.luz-brujula .btn { min-height: 40px; padding: 4px 6px; font-size: 0.82rem; }
 .luz-figura {
   display: grid; place-items: center; min-height: 48px;
   border-radius: 50%; background: #efe4cf; font-weight: 700; font-size: 0.82rem;
@@ -258,7 +259,8 @@ input[type="file"] { width: 100%; }
 }
 
 @media (max-width: 859px) {
-  .luz-layout .photo-stage img { max-height: 24vh; }
+  .luz-foto .photo-stage { max-width: 220px; }
+  .luz-foto .photo-stage img { max-height: 148px; width: auto; max-width: 100%; margin: 0 auto; }
   .guia-shell .photo-stage img { max-height: 28vh; }
   .guia-cabeza h1 { font-size: 1.28rem; }
 }

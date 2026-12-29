@@ -628,10 +628,11 @@ function renderRevision(root, id) {
     });
     card.append(
       h('div', { class: 'review-row' },
+        h('div', { class: 'swatch', dataset: { testid: `rev-muestra-${item.key}` }, style: { background: item.color } }),
         item.foto && item.punto ? h('canvas', {
           class: 'foto-recorte',
           dataset: { testid: `rev-recorte-${item.key}`, foto: item.foto, x: String(item.punto[0]), y: String(item.punto[1]) },
-        }) : h('div', { class: 'swatch', style: { background: item.color } }),
+        }) : null,
         h('div', { class: 'stack' },
           h('strong', { text: item.nombre || 'Sin nombre' }),
           h('span', { class: 'muted', text: ETIQUETAS_TIPO[item.tipo] || item.tipo }),
@@ -717,9 +718,15 @@ async function pintarRecortes() {
     await img.decode().catch(() => {});
     if (!img.width) continue;
     const size = 56;
-    canvas.width = size;
-    canvas.height = size;
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
     const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     const cx = Number(canvas.dataset.x) * img.width;
     const cy = Number(canvas.dataset.y) * img.height;
     const side = Math.min(img.width, img.height) * 0.28;
@@ -956,8 +963,8 @@ function renderLuzCard(d) {
         h('div', { class: 'luz-foto' },
           viewToggle(vista, Boolean(d.traseraUrl), (v) => { d.vista = v; render(); }),
           url ? photoStage({ url, vista, luz: d.luz, foco: d.foco, marcas: d.marcas, mode: 'luz' }) : h('p', { class: 'muted', text: 'Añade la foto frontal para ver la luz.' }),
-          h('p', { class: 'banner', dataset: { testid: 'luz-aprox' }, text: 'Previsualización aproximada. El punto dorado marca de dónde viene la luz.' }),
         ),
+        h('p', { class: 'banner', dataset: { testid: 'luz-aprox' }, text: 'Previsualización aproximada. El punto dorado marca de dónde viene la luz.' }),
       ),
       h('div', { class: 'luz-controls' },
         h('p', { class: 'help', text: 'Vista desde arriba. Toca la dirección de la luz. La altura se ajusta solo con la elevación.' }),

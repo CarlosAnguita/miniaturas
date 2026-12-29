@@ -316,7 +316,7 @@ function maybeFinishDemoRequests() {
         tipo: 'pinturas',
         creada: nowIso(),
         estado: 'ok',
-        pinturas: demoClasificacion(sol.fotos[0]),
+        pinturas: demoClasificacion('fotos/demo-botes.jpg'),
       });
     } else {
       state.respuestas[sol.id] = sanitizeRespuesta(demoGuiaRespuesta(sol.id));
@@ -407,6 +407,7 @@ export async function enterDemo() {
   }
   await ensureFoto('fotos/demo-frontal.jpg');
   await ensureFoto('fotos/demo-trasera.jpg');
+  await ensureFoto('fotos/demo-botes.jpg');
   emit();
 }
 
