@@ -31,8 +31,25 @@ async function shot(page, name) {
 async function waitForCameraFrame(page) {
   await page.waitForFunction(() => {
     const video = document.querySelector('video.camera-video');
-    return Boolean(video && video.videoWidth > 0 && !video.hidden);
+    const overlay = document.querySelector('.camera-overlay');
+    if (!video || video.hidden || video.videoWidth < 2 || video.readyState < 2) return false;
+    if (!overlay || overlay.hidden) return video.videoWidth > 0;
+    const stage = document.querySelector('.camera-stage');
+    const stageRect = stage.getBoundingClientRect();
+    const viewRect = video.getBoundingClientRect();
+    const scale = Math.min(viewRect.width / video.videoWidth, viewRect.height / video.videoHeight);
+    const width = video.videoWidth * scale;
+    const height = video.videoHeight * scale;
+    const left = viewRect.left + (viewRect.width - width) / 2;
+    const top = viewRect.top + (viewRect.height - height) / 2;
+    const box = overlay.getBoundingClientRect();
+    const aligned = Math.abs(box.left - left) < 3 && Math.abs(box.top - top) < 3
+      && Math.abs(box.width - width) < 3 && Math.abs(box.height - height) < 3;
+    const inside = box.left >= stageRect.left - 1 && box.top >= stageRect.top - 1
+      && box.right <= stageRect.right + 1 && box.bottom <= stageRect.bottom + 1;
+    return aligned && inside;
   });
+  await page.waitForTimeout(120);
 }
 
 async function enterDemo(page) {
@@ -87,6 +104,7 @@ async function captureFlow(name, contextOptions, size) {
     await shot(page, `${name}_visor_overlay_figura.png`);
     await page.getByTestId('camara-consejos').locator('summary').click();
     await page.getByTestId('camara-consejos').getByText('Sin flash.').waitFor();
+    await page.waitForTimeout(250);
     await shot(page, `${name}_consejos.png`);
   });
 
@@ -136,6 +154,7 @@ async function captureFlow(name, contextOptions, size) {
     await context.setOffline(true);
     await page.getByTestId('enviar-pinturas').click();
     await page.getByTestId('fotos-pendientes').waitFor();
+    await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, `${name}_fotos_pendientes.png`);
   });
 }

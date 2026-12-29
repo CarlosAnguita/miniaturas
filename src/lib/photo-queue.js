@@ -1,5 +1,18 @@
+import { documentoProyecto, documentoSolicitud } from './contract.js';
+
 export const BACKOFF_BASE_MS = 2000;
 export const BACKOFF_MAX_MS = 60_000;
+
+export function documentosDeEnvio(entry) {
+  const solicitud = documentoSolicitud(entry?.solicitud);
+  if (!solicitud) throw new Error('La solicitud no cumple el contrato.');
+  let proyecto = null;
+  if (entry?.proyecto) {
+    proyecto = documentoProyecto(entry.proyecto);
+    if (!proyecto) throw new Error('El proyecto no cumple el contrato.');
+  }
+  return { solicitud, proyecto };
+}
 
 export function nextBackoffMs(attempts) {
   const n = Math.max(1, Number(attempts) || 1);
@@ -54,7 +67,7 @@ export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
     await storage.delete(id);
   }
 
-  async function flush({ upload, force = false, accept = () => true } = {}) {
+  async function flush({ upload, force = false, accept = () => true, block = () => false } = {}) {
     if (typeof upload !== 'function') throw new Error('Falta la función de subida.');
     const items = await list();
     const t = now();
@@ -66,6 +79,10 @@ export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
         skipped += 1;
         continue;
       }
+      if (!force && item.blocked) {
+        skipped += 1;
+        continue;
+      }
       if (!force && item.nextRetryAt && item.nextRetryAt > t) continue;
       try {
         await upload(item);
@@ -73,10 +90,12 @@ export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
         uploaded += 1;
       } catch (err) {
         const attempts = (item.attempts || 0) + 1;
+        const blocked = Boolean(block(err));
         await storage.put({
           ...item,
           attempts,
-          nextRetryAt: now() + nextBackoffMs(attempts),
+          blocked,
+          nextRetryAt: blocked ? now() : now() + nextBackoffMs(attempts),
           lastError: err?.message || 'No se ha podido enviar.',
         });
         failed += 1;
@@ -86,7 +105,7 @@ export function createFotoQueue(storage, { now = () => Date.now() } = {}) {
   }
 
   async function msUntilNextRetry(accept = () => true) {
-    const items = (await list()).filter(accept);
+    const items = (await list()).filter((item) => accept(item) && !item.blocked);
     if (!items.length) return null;
     const t = now();
     let min = Infinity;

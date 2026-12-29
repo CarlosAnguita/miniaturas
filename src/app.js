@@ -134,12 +134,16 @@ function banners() {
   if (ui.busy) nodes.push(h('div', { class: 'banner', text: ui.busy }));
   if (state.pendingFotos > 0) {
     const n = state.pendingFotos;
+    const blocked = state.pendingEnvios.find((item) => item.blocked && item.lastError);
     nodes.push(
       h(
         'div',
         { class: 'banner pending-fotos', dataset: { testid: 'fotos-pendientes' } },
         h('span', {
-          text: 'Pendiente de enviar: se enviará solo cuando vuelva la conexión',
+          dataset: { testid: 'envio-motivo' },
+          text: blocked
+            ? blocked.lastError
+            : 'Pendiente de enviar: se enviará solo cuando vuelva la conexión',
         }),
         h('span', {
           class: 'muted',
@@ -703,8 +707,7 @@ async function enviarPinturas() {
     });
     ui.busy = '';
     ui.draft = null;
-    if (result.pending) go('/');
-    else go(`/espera/${sol.id}`);
+    go(`/espera/${sol.id}`);
   } catch (err) {
     ui.busy = '';
     ui.error = err.message;
@@ -718,7 +721,20 @@ async function renderEspera(root, id) {
   startPolling();
   root.append(header('Pincelín', 'Puede tardar unos minutos'), ...banners());
   if (!sol) {
-    root.append(h('section', { class: 'card' }, h('p', { text: 'No se encuentra esa solicitud.' })));
+    const pending = state.pendingEnvios.find((item) => item.id === id);
+    root.append(
+      h(
+        'section',
+        { class: 'card stack', dataset: { testid: pending ? 'espera-pendiente' : undefined } },
+        h('p', {
+          text: pending
+            ? (pending.blocked && pending.lastError
+              ? pending.lastError
+              : 'Pendiente de enviar: se enviará solo cuando vuelva la conexión')
+            : 'No se encuentra esa solicitud.',
+        }),
+      ),
+    );
     return;
   }
   if (!resp) {
@@ -1284,8 +1300,7 @@ async function enviarGuia() {
     ui.busy = '';
     ui.draft = null;
     try { sessionStorage.removeItem('miniaturas.draft'); } catch { /* ignore */ }
-    if (result.pending) go('/');
-    else go(`/espera/${solId}`);
+    go(`/espera/${solId}`);
   } catch (err) {
     ui.busy = '';
     ui.error = err.message;

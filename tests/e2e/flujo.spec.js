@@ -78,7 +78,7 @@ test.describe('flujo completo con API simulada', () => {
     await expect(page.getByRole('heading', { name: 'Antes de fotografiar' })).toBeVisible();
     await page.getByTestId('botes-input').setInputFiles(path.join(fixtures, 'botes.png'));
     await page.getByTestId('enviar-pinturas').click();
-    await expect(page.getByTestId('espera')).toBeVisible();
+    await expect(page.getByTestId('espera').or(page.getByTestId('revision-pinturas'))).toBeVisible();
     await expect(page.getByTestId('revision-pinturas')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Confianza baja')).toBeVisible();
     await expect(page.getByText('Confianza media')).toBeVisible();

@@ -50,6 +50,7 @@ test.describe('cola de envíos con API simulada', () => {
     await page.getByTestId('enviar-pinturas').click();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
     await expect(page.getByTestId('fotos-pendientes')).toContainText('Pendiente de enviar');
+    await expect(page.getByTestId('espera-pendiente')).toContainText('vuelva la conexión');
     await expect(page.getByText('Pincelín está trabajando')).toHaveCount(0);
     expect(fotosYSolicitudes(mock).sols).toHaveLength(0);
 
@@ -83,6 +84,7 @@ test.describe('cola de envíos con API simulada', () => {
     await context.setOffline(true);
     await page.getByTestId('enviar-guia').click();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    await expect(page.getByTestId('espera-pendiente')).toContainText('vuelva la conexión');
     await expect(page.getByText('Pincelín está trabajando')).toHaveCount(0);
     expect([...mock.files.keys()].filter((k) => k.startsWith('solicitudes/') && k.endsWith('.json'))).toHaveLength(0);
 
@@ -108,5 +110,27 @@ test.describe('cola de envíos con API simulada', () => {
     expect(lastFoto).toBeLessThan(firstProy);
     expect(firstProy).toBeLessThan(firstSol);
     await expect(page.getByTestId('fotos-pendientes')).toHaveCount(0);
+  });
+
+  test('un token caducado deja el envío en cola y muestra el motivo real', async ({ page }) => {
+    const mock = await mockGithub(page);
+    await connect(page);
+    mock.state.authFail = true;
+    await page.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();
+    await page.getByTestId('foto-botes').click();
+    await page.getByTestId('botes-input').setInputFiles(path.join(fixtures, 'botes.png'));
+    await page.getByTestId('enviar-pinturas').click();
+    await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    await expect(page.getByTestId('envio-motivo')).toContainText('token');
+    await expect(page.getByTestId('espera-pendiente')).toContainText('token');
+    await expect(page.getByTestId('fotos-pendientes')).not.toContainText('vuelva la conexión');
+    await expect(page.getByTestId('espera-pendiente')).not.toContainText('vuelva la conexión');
+    await page.waitForTimeout(2500);
+    await expect(page.getByTestId('envio-motivo')).toContainText('token');
+    expect(fotosYSolicitudes(mock).sols).toHaveLength(0);
+    await page.getByTestId('reintentar-fotos').click();
+    await expect(page.getByTestId('envio-motivo')).toContainText('token');
+    await expect(page.getByTestId('espera-pendiente')).toContainText('token');
+    expect(fotosYSolicitudes(mock).sols).toHaveLength(0);
   });
 });
