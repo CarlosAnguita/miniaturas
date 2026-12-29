@@ -153,7 +153,7 @@ async function captureFlow(name, contextOptions, size) {
     await page.getByText('1 foto(s) listas.').waitFor();
     await context.setOffline(true);
     await page.getByTestId('enviar-pinturas').click();
-    await page.getByTestId('fotos-pendientes').waitFor();
+    await page.getByTestId('espera-pendiente').waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, `${name}_fotos_pendientes.png`);
   });

@@ -118,7 +118,7 @@ function syncLabel() {
   return 'Sincronizado';
 }
 
-function banners() {
+function banners({ hidePending = false } = {}) {
   const nodes = [];
   if (state.demo) {
     nodes.push(
@@ -132,7 +132,7 @@ function banners() {
   if (ui.error) nodes.push(h('div', { class: 'banner error', text: ui.error }));
   if (state.syncError) nodes.push(h('div', { class: 'banner error', text: state.syncError }));
   if (ui.busy) nodes.push(h('div', { class: 'banner', text: ui.busy }));
-  if (state.pendingFotos > 0) {
+  if (!hidePending && state.pendingFotos > 0) {
     const n = state.pendingFotos;
     const blocked = state.pendingEnvios.find((item) => item.blocked && item.lastError);
     nodes.push(
@@ -715,24 +715,66 @@ async function enviarPinturas() {
   }
 }
 
+function pendingNotice(pending) {
+  return pending.blocked && pending.lastError
+    ? pending.lastError
+    : 'Pendiente de enviar: se enviará solo cuando vuelva la conexión';
+}
+
+function pendingActions() {
+  return [
+    h('button', {
+      class: 'btn',
+      type: 'button',
+      dataset: { testid: 'reintentar-fotos' },
+      text: 'Reintentar',
+      onClick: async () => {
+        ui.busy = 'Reintentando el envío…';
+        try {
+          await retryPendingFotos();
+        } catch (err) {
+          ui.error = err.message;
+        }
+        ui.busy = '';
+        render();
+      },
+    }),
+    h('button', {
+      class: 'btn danger',
+      type: 'button',
+      dataset: { testid: 'descartar-envio' },
+      text: 'Descartar',
+      onClick: async () => {
+        const first = state.pendingEnvios[0];
+        if (!first) return;
+        const ok = window.confirm('¿Descartar este envío pendiente? No se subirá a Pincelín.');
+        if (!ok) return;
+        await discardPendingEnvio(first.id);
+        render();
+      },
+    }),
+  ];
+}
+
 async function renderEspera(root, id) {
   const sol = state.solicitudes[id];
   const resp = state.respuestas[id];
+  const pending = !sol ? state.pendingEnvios.find((item) => item.id === id) : null;
   startPolling();
-  root.append(header('Pincelín', 'Puede tardar unos minutos'), ...banners());
+  root.append(
+    header('Pincelín', pending ? 'Aún no se ha enviado' : 'Puede tardar unos minutos'),
+    ...banners({ hidePending: Boolean(pending) }),
+  );
   if (!sol) {
-    const pending = state.pendingEnvios.find((item) => item.id === id);
     root.append(
       h(
         'section',
         { class: 'card stack', dataset: { testid: pending ? 'espera-pendiente' : undefined } },
         h('p', {
-          text: pending
-            ? (pending.blocked && pending.lastError
-              ? pending.lastError
-              : 'Pendiente de enviar: se enviará solo cuando vuelva la conexión')
-            : 'No se encuentra esa solicitud.',
+          dataset: pending ? { testid: 'envio-motivo' } : undefined,
+          text: pending ? pendingNotice(pending) : 'No se encuentra esa solicitud.',
         }),
+        ...(pending ? pendingActions() : []),
       ),
     );
     return;
