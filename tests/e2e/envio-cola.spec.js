@@ -7,7 +7,12 @@ const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fix
 
 async function mockGithub(page) {
   const mock = createGitHubMock();
-  await page.route('https://api.github.com/**', (route) => mock.handle(route));
+  const gate = { offline: false };
+  await page.route('https://api.github.com/**', (route) => {
+    if (gate.offline) return route.abort('internetdisconnected');
+    return mock.handle(route);
+  });
+  mock.gate = gate;
   return mock;
 }
 
@@ -40,6 +45,7 @@ test.describe('cola de envíos con API simulada', () => {
     await page.getByTestId('foto-botes').click();
     await page.getByTestId('botes-input').setInputFiles(path.join(fixtures, 'botes.png'));
     await expect(page.getByTestId('botes-miniaturas')).toBeVisible();
+    mock.gate.offline = true;
     await context.setOffline(true);
     await page.getByTestId('enviar-pinturas').click();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
@@ -49,6 +55,7 @@ test.describe('cola de envíos con API simulada', () => {
 
     await page.reload();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    mock.gate.offline = false;
     await context.setOffline(false);
     await expect.poll(() => fotosYSolicitudes(mock).sols.length).toBe(1);
     const { fotos, sols } = fotosYSolicitudes(mock);
@@ -72,6 +79,7 @@ test.describe('cola de envíos con API simulada', () => {
     await page.getByTestId('paso-proyecto-siguiente').click();
     await page.getByTestId('paso-proyecto-siguiente').click();
     await page.getByTestId('paso-proyecto-siguiente').click();
+    mock.gate.offline = true;
     await context.setOffline(true);
     await page.getByTestId('enviar-guia').click();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
@@ -80,6 +88,7 @@ test.describe('cola de envíos con API simulada', () => {
 
     await page.reload();
     await expect(page.getByTestId('fotos-pendientes')).toBeVisible();
+    mock.gate.offline = false;
     await context.setOffline(false);
     await expect.poll(() => [...mock.files.keys()].filter((k) => k.startsWith('solicitudes/') && k.endsWith('.json')).length).toBe(1);
 
