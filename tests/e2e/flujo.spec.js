@@ -137,6 +137,68 @@ test.describe('flujo completo con API simulada', () => {
     validarEscritos(mock);
   });
 
+  test('inventario muestra clasificaciones de pinturas pendientes y las oculta al guardar o descartar', async ({ page, browser }) => {
+    const mock = await mockGithub(page, { hold: true });
+    await connect(page);
+
+    await page.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();
+    await expect(page.getByTestId('pinturas-pendientes')).toHaveCount(0);
+    await page.getByTestId('foto-botes').click();
+    await page.getByTestId('botes-input').setInputFiles(path.join(fixtures, 'botes.png'));
+    await page.getByTestId('enviar-pinturas').click();
+    await expect(page.getByTestId('espera')).toBeVisible();
+    const esperaId = decodeURIComponent((page.url().split('#/espera/')[1] || '').split(/[?#]/)[0]);
+    expect(esperaId).toBeTruthy();
+
+    await page.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();
+    await expect(page.getByTestId('pinturas-pendientes')).toBeVisible();
+    await expect(page.getByTestId('pintura-espera')).toBeVisible();
+    await expect(page.getByTestId('pintura-espera')).toContainText('Esperando respuesta');
+    await expect(page.getByTestId('pintura-espera')).toContainText('1 foto');
+    await page.getByTestId('abrir-espera-pinturas').click();
+    await expect(page).toHaveURL(new RegExp(`#/espera/${esperaId}$`));
+    await expect(page.getByTestId('espera')).toBeVisible();
+
+    mock.releaseAll();
+    await expect(page.getByTestId('revision-pinturas')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();
+    await expect(page.getByTestId('pintura-revisar')).toBeVisible();
+    await expect(page.getByTestId('pintura-revisar')).toContainText('Lista para revisar');
+    await expect(page.getByTestId('pintura-revisar')).toContainText('Pincelín detectó 3 pinturas');
+    await page.reload();
+    await page.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();
+    await expect(page.getByTestId('revisar-pinturas')).toBeVisible();
+
+    const other = await browser.newContext({ locale: 'es-ES', baseURL: 'http://127.0.0.1:4173' });
+    const pc = await other.newPage();
+    await pc.route('https://api.github.com/**', (route) => mock.handle(route));
+    await connect(pc);
+    await pc.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();
+    await expect(pc.getByTestId('pintura-revisar')).toBeVisible();
+    await pc.getByTestId('revisar-pinturas').click();
+    await expect(pc).toHaveURL(new RegExp(`#/revision/${esperaId}$`));
+    await expect(pc.getByTestId('revision-pinturas')).toBeVisible();
+    await other.close();
+
+    await page.getByTestId('revisar-pinturas').click();
+    await expect(page.getByTestId('revision-pinturas')).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByTestId('descartar-revision').click();
+    await expect(page.getByRole('heading', { name: 'Tus pinturas' })).toBeVisible();
+    await expect(page.getByTestId('pinturas-pendientes')).toHaveCount(0);
+
+    mock.state.hold = true;
+    await page.getByTestId('foto-botes').click();
+    await page.getByTestId('botes-input').setInputFiles(path.join(fixtures, 'botes.png'));
+    await page.getByTestId('enviar-pinturas').click();
+    await expect(page.getByTestId('espera')).toBeVisible();
+    mock.releaseAll();
+    await expect(page.getByTestId('revision-pinturas')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('guardar-revision').click();
+    await expect(page.getByTestId('paint-list').getByText('Verde musgo')).toBeVisible();
+    await expect(page.getByTestId('pinturas-pendientes')).toHaveCount(0);
+  });
+
   test('reenvía si la espera se alarga', async ({ page }) => {
     const mock = await mockGithub(page, { hold: true });
     await connect(page);

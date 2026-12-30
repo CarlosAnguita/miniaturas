@@ -24,6 +24,8 @@ import {
   isWaitTooLong,
   waitTooLongMs,
   pendingSolicitudes,
+  pendingPinturasClasificaciones,
+  resolvePinturasSolicitud,
   saveInventarioLocal,
   saveProyectoLocal,
   scheduleSync,
@@ -385,6 +387,86 @@ function openProject(p) {
   else go(`/resultado/${p.id}`);
 }
 
+function fechaCorta(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('es-ES');
+}
+
+function seccionPinturasPendientes() {
+  const items = pendingPinturasClasificaciones();
+  if (!items.length) return null;
+  const section = h(
+    'section',
+    { class: 'card stack', dataset: { testid: 'pinturas-pendientes' } },
+    h('h2', { text: 'Clasificaciones de pinturas' }),
+  );
+  for (const item of items) {
+    const card = h('div', {
+      class: 'stack pintura-pendiente',
+      dataset: { testid: `pintura-${item.estado}`, solId: item.id },
+    });
+    if (item.estado === 'espera') {
+      const cuando = fechaCorta(item.creada);
+      const fotos = item.fotos === 1 ? '1 foto' : `${item.fotos} fotos`;
+      card.append(
+        h('strong', { text: 'Esperando respuesta' }),
+        h('p', { class: 'muted', text: [cuando, fotos].filter(Boolean).join(' · ') }),
+        h('button', {
+          class: 'btn',
+          type: 'button',
+          dataset: { testid: 'abrir-espera-pinturas' },
+          text: 'Ver espera',
+          onClick: () => go(`/espera/${item.id}`),
+        }),
+      );
+    } else if (item.estado === 'revisar') {
+      const n = item.pinturas;
+      card.append(
+        h('strong', { text: 'Lista para revisar' }),
+        h('p', {
+          class: 'muted',
+          text: n === 1 ? 'Pincelín detectó 1 pintura.' : `Pincelín detectó ${n} pinturas.`,
+        }),
+        h('button', {
+          class: 'btn primary',
+          type: 'button',
+          dataset: { testid: 'revisar-pinturas' },
+          text: 'Revisar y guardar',
+          onClick: () => go(`/revision/${item.id}`),
+        }),
+      );
+    } else {
+      card.append(
+        h('strong', { text: 'Con error' }),
+        h('p', { class: 'muted', text: item.mensaje || 'Pincelín no ha podido clasificar estas fotos.' }),
+        h('div', { class: 'btn-row' },
+          h('button', {
+            class: 'btn',
+            type: 'button',
+            dataset: { testid: 'abrir-error-pinturas' },
+            text: 'Ver error',
+            onClick: () => go(`/espera/${item.id}`),
+          }),
+          h('button', {
+            class: 'btn danger',
+            type: 'button',
+            dataset: { testid: 'descartar-clasificacion' },
+            text: 'Descartar',
+            onClick: () => {
+              const ok = window.confirm('¿Ocultar esta clasificación con error?');
+              if (!ok) return;
+              resolvePinturasSolicitud(item.id);
+            },
+          }),
+        ),
+      );
+    }
+    section.append(card);
+  }
+  return section;
+}
+
 async function renderInventario(root) {
   const list = h('div', { class: 'paint-list', dataset: { testid: 'paint-list' } });
   for (const p of state.inventario.pinturas) {
@@ -413,9 +495,11 @@ async function renderInventario(root) {
     );
   }
 
+  const pendientes = seccionPinturasPendientes();
   root.append(
     header('Inventario', 'Las pinturas que ya tienes'),
     ...banners(),
+    ...(pendientes ? [pendientes] : []),
     h(
       'section',
       { class: 'card stack' },
@@ -1010,6 +1094,20 @@ function renderRevision(root, id) {
           pinturas.push(nuevo);
         }
         saveInventarioLocal(pinturas);
+        resolvePinturasSolicitud(id);
+        ui.review = null;
+        go('/inventario');
+      },
+    }),
+    h('button', {
+      class: 'btn block',
+      type: 'button',
+      dataset: { testid: 'descartar-revision' },
+      text: 'Descartar esta clasificación',
+      onClick: () => {
+        const ok = window.confirm('¿Descartar esta clasificación? No se añadirán estas pinturas.');
+        if (!ok) return;
+        resolvePinturasSolicitud(id);
         ui.review = null;
         go('/inventario');
       },
