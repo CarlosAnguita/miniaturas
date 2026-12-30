@@ -24,6 +24,8 @@ import {
   isWaitTooLong,
   waitTooLongMs,
   pendingSolicitudes,
+  pendingPinturasClasificaciones,
+  resolvePinturasSolicitud,
   saveInventarioLocal,
   saveProyectoLocal,
   scheduleSync,
@@ -56,6 +58,9 @@ const ui = {
   zoneEdit: null,
   revisionText: '',
   waitTimer: null,
+  copyTimer: null,
+  copiedSolId: '',
+  copiedUntil: 0,
   mapaCapa: 'zonas',
 };
 
@@ -382,6 +387,86 @@ function openProject(p) {
   else go(`/resultado/${p.id}`);
 }
 
+function fechaCorta(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('es-ES');
+}
+
+function seccionPinturasPendientes() {
+  const items = pendingPinturasClasificaciones();
+  if (!items.length) return null;
+  const section = h(
+    'section',
+    { class: 'card stack', dataset: { testid: 'pinturas-pendientes' } },
+    h('h2', { text: 'Clasificaciones de pinturas' }),
+  );
+  for (const item of items) {
+    const card = h('div', {
+      class: 'stack pintura-pendiente',
+      dataset: { testid: `pintura-${item.estado}`, solId: item.id },
+    });
+    if (item.estado === 'espera') {
+      const cuando = fechaCorta(item.creada);
+      const fotos = item.fotos === 1 ? '1 foto' : `${item.fotos} fotos`;
+      card.append(
+        h('strong', { text: 'Esperando respuesta' }),
+        h('p', { class: 'muted', text: [cuando, fotos].filter(Boolean).join(' · ') }),
+        h('button', {
+          class: 'btn',
+          type: 'button',
+          dataset: { testid: 'abrir-espera-pinturas' },
+          text: 'Ver espera',
+          onClick: () => go(`/espera/${item.id}`),
+        }),
+      );
+    } else if (item.estado === 'revisar') {
+      const n = item.pinturas;
+      card.append(
+        h('strong', { text: 'Lista para revisar' }),
+        h('p', {
+          class: 'muted',
+          text: n === 1 ? 'Pincelín detectó 1 pintura.' : `Pincelín detectó ${n} pinturas.`,
+        }),
+        h('button', {
+          class: 'btn primary',
+          type: 'button',
+          dataset: { testid: 'revisar-pinturas' },
+          text: 'Revisar y guardar',
+          onClick: () => go(`/revision/${item.id}`),
+        }),
+      );
+    } else {
+      card.append(
+        h('strong', { text: 'Con error' }),
+        h('p', { class: 'muted', text: item.mensaje || 'Pincelín no ha podido clasificar estas fotos.' }),
+        h('div', { class: 'btn-row' },
+          h('button', {
+            class: 'btn',
+            type: 'button',
+            dataset: { testid: 'abrir-error-pinturas' },
+            text: 'Ver error',
+            onClick: () => go(`/espera/${item.id}`),
+          }),
+          h('button', {
+            class: 'btn danger',
+            type: 'button',
+            dataset: { testid: 'descartar-clasificacion' },
+            text: 'Descartar',
+            onClick: () => {
+              const ok = window.confirm('¿Ocultar esta clasificación con error?');
+              if (!ok) return;
+              resolvePinturasSolicitud(item.id);
+            },
+          }),
+        ),
+      );
+    }
+    section.append(card);
+  }
+  return section;
+}
+
 async function renderInventario(root) {
   const list = h('div', { class: 'paint-list', dataset: { testid: 'paint-list' } });
   for (const p of state.inventario.pinturas) {
@@ -410,9 +495,11 @@ async function renderInventario(root) {
     );
   }
 
+  const pendientes = seccionPinturasPendientes();
   root.append(
     header('Inventario', 'Las pinturas que ya tienes'),
     ...banners(),
+    ...(pendientes ? [pendientes] : []),
     h(
       'section',
       { class: 'card stack' },
@@ -788,8 +875,23 @@ async function renderEspera(root, id) {
       h('p', { class: 'muted', text: `Solicitud enviada: ${new Date(sol.creada).toLocaleString('es-ES')}` }),
     );
     if (isWaitTooLong(sol)) {
+      const copiado = ui.copiedSolId === sol.id && Date.now() < ui.copiedUntil;
       card.append(
-        h('p', { text: 'Está tardando más de lo habitual. Puedes reenviar el mismo trabajo como una solicitud nueva.' }),
+        h('p', {
+          text: 'La solicitud ya está guardada en el repositorio. No hace falta repetir las fotos. El retraso puede deberse a una cola temporal de GitHub Actions.',
+        }),
+        h(
+          'div',
+          { class: 'row sol-id-row' },
+          h('code', { class: 'sol-id', dataset: { testid: 'id-solicitud' }, text: sol.id }),
+          h('button', {
+            class: 'btn',
+            type: 'button',
+            dataset: { testid: 'copiar-id-solicitud' },
+            text: copiado ? 'ID copiado' : 'Copiar ID',
+            onClick: () => copiarIdSolicitud(sol.id),
+          }),
+        ),
         h('button', {
           class: 'btn primary',
           type: 'button',
@@ -824,6 +926,53 @@ async function renderEspera(root, id) {
     return;
   }
   if (sol.proyecto_id) go(`/resultado/${sol.proyecto_id}`);
+}
+
+function copyWithTextarea(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '0';
+  area.style.left = '-9999px';
+  document.body.append(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, area.value.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* fallback below */
+    }
+  }
+  return copyWithTextarea(text);
+}
+
+async function copiarIdSolicitud(id) {
+  const ok = await copyText(id);
+  if (!ok) return;
+  ui.copiedSolId = id;
+  ui.copiedUntil = Date.now() + 2500;
+  clearTimeout(ui.copyTimer);
+  ui.copyTimer = setTimeout(() => {
+    ui.copiedSolId = '';
+    ui.copiedUntil = 0;
+    render();
+  }, 2500);
+  render();
 }
 
 async function reenviar(sol) {
@@ -945,6 +1094,20 @@ function renderRevision(root, id) {
           pinturas.push(nuevo);
         }
         saveInventarioLocal(pinturas);
+        resolvePinturasSolicitud(id);
+        ui.review = null;
+        go('/inventario');
+      },
+    }),
+    h('button', {
+      class: 'btn block',
+      type: 'button',
+      dataset: { testid: 'descartar-revision' },
+      text: 'Descartar esta clasificación',
+      onClick: () => {
+        const ok = window.confirm('¿Descartar esta clasificación? No se añadirán estas pinturas.');
+        if (!ok) return;
+        resolvePinturasSolicitud(id);
         ui.review = null;
         go('/inventario');
       },

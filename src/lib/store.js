@@ -40,6 +40,7 @@ import {
 import { mergeInventario, mergeProyecto } from './merge.js';
 import { blobToBase64 } from './photos.js';
 import { createFotoQueue, documentosDeEnvio, ejecutarEnvio, isRetryableSendError } from './photo-queue.js';
+import { clasificacionesPinturasPendientes } from './pinturas-pendientes.js';
 import { nowIso } from './contract.js';
 
 const listeners = new Set();
@@ -70,6 +71,7 @@ export const state = {
   pendingFotos: 0,
   pendingEnvios: [],
   completedEnvios: [],
+  resolvedPinturas: [],
 };
 
 const envioQueue = createFotoQueue(createIdbEnvioStorage());
@@ -92,6 +94,7 @@ export async function refreshPendingFotos() {
       tipo: item.solicitud?.tipo || '',
       nombre: item.proyecto?.nombre || '',
       fotos: (item.fotos || []).length,
+      createdAt: item.createdAt || 0,
       blocked: Boolean(item.blocked),
       lastError: item.lastError || '',
     }));
@@ -269,6 +272,7 @@ async function persistLocal() {
     dirtyInventario: state.dirtyInventario,
     dirtyProyectos: state.dirtyProyectos,
     pendingReview: state.pendingReview,
+    resolvedPinturas: state.resolvedPinturas,
   });
 }
 
@@ -295,6 +299,9 @@ async function restoreLocal() {
   state.dirtyInventario = Boolean(snap.dirtyInventario);
   state.dirtyProyectos = snap.dirtyProyectos || {};
   state.pendingReview = snap.pendingReview || null;
+  state.resolvedPinturas = Array.isArray(snap.resolvedPinturas)
+    ? snap.resolvedPinturas.filter((id) => typeof id === 'string')
+    : [];
 }
 
 export function fotoUrl(path) {
@@ -431,6 +438,23 @@ export async function pullRemote() {
 
 export function pendingSolicitudes() {
   return Object.values(state.solicitudes).filter((s) => !state.respuestas[s.id]);
+}
+
+export function pendingPinturasClasificaciones() {
+  return clasificacionesPinturasPendientes({
+    solicitudes: state.solicitudes,
+    respuestas: state.respuestas,
+    inventario: state.inventario.pinturas,
+    resolvedIds: state.resolvedPinturas,
+    pendingEnvios: state.pendingEnvios,
+  });
+}
+
+export function resolvePinturasSolicitud(id) {
+  if (!id || state.resolvedPinturas.includes(id)) return;
+  state.resolvedPinturas = [...state.resolvedPinturas, id];
+  persistLocal();
+  emit();
 }
 
 export function hasPending() {
