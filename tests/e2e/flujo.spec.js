@@ -150,6 +150,37 @@ test.describe('flujo completo con API simulada', () => {
 });
 
 test.describe('modo demo y sin conexión', () => {
+  test('si la espera se alarga, muestra el ID guardado y permite copiarlo', async ({ page, context }) => {
+    await page.addInitScript(() => {
+      window.__MINIATURAS_ESPERA_MS = 10;
+      window.__MINIATURAS_DEMO_HOLD = true;
+      window.__MINIATURAS_POLL_MS = 400;
+    });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    await page.getByTestId('demo-btn').click();
+    await expect(page.getByTestId('demo-banner')).toBeVisible();
+    await page.getByRole('navigation').getByRole('button', { name: 'Inventario' }).click();
+    await page.getByTestId('foto-botes').click();
+    await page.getByTestId('botes-input').setInputFiles(path.join(fixtures, 'botes.png'));
+    await page.getByTestId('enviar-pinturas').click();
+    await expect(page.getByTestId('espera')).toBeVisible();
+    await expect(page.getByTestId('espera')).toContainText('ya está guardada en el repositorio');
+    await expect(page.getByTestId('espera')).toContainText('No hace falta repetir las fotos');
+    await expect(page.getByTestId('espera')).toContainText('cola temporal de GitHub Actions');
+    const id = decodeURIComponent((page.url().split('#/espera/')[1] || '').split(/[?#]/)[0]);
+    expect(id).toBeTruthy();
+    await expect(page.getByTestId('id-solicitud')).toHaveText(id);
+    await expect(page.getByTestId('id-solicitud')).toHaveCSS('font-family', /mono/i);
+    await expect(page.getByTestId('copiar-id-solicitud')).toBeVisible();
+    await expect(page.getByTestId('copiar-id-solicitud')).toHaveText('Copiar ID');
+    await page.getByTestId('copiar-id-solicitud').click();
+    await expect(page.getByTestId('copiar-id-solicitud')).toHaveText('ID copiado');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(id);
+    await expect(page.getByTestId('reenviar')).toBeVisible();
+    await expect(page.getByTestId('reenviar')).toHaveText('Reenviar como nueva solicitud');
+  });
+
   test('lee la guía demo sin conexión tras haberla abierto', async ({ page, context }) => {
     await page.goto('/');
     await page.getByTestId('demo-btn').click();

@@ -70,6 +70,17 @@ p { line-height: 1.4; margin: 0 0 8px; }
 
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.sol-id-row { align-items: center; }
+.sol-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.92rem;
+  user-select: all;
+  word-break: break-all;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
 
 .btn, .chip, .nav-btn, .swatch-btn {
