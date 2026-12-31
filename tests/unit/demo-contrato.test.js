@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { documentoInventario, documentoProyecto, documentoSolicitud } from '../../src/lib/contract.js';
-import { demoGuiaRespuesta, demoInventario, demoProyectoListo, demoSolicitudGuia } from '../../src/lib/demo.js';
+import { demoGuiaRespuesta, demoInventario, demoPaleta, demoProyectoListo, demoSolicitudGuia } from '../../src/lib/demo.js';
 
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/contrato');
 
@@ -26,8 +26,10 @@ test('la demo nueva pasa el validador', () => {
   const proy = documentoProyecto(demoProyectoListo());
   const sol = documentoSolicitud(demoSolicitudGuia());
   const resp = demoGuiaRespuesta(sol.id);
+  const paleta = demoPaleta({ inventarioActualizado: inv.actualizado });
   const files = {
     'inventario.json': inv,
+    'paleta.json': paleta,
     [`proyectos/${proy.id}.json`]: proy,
     [`solicitudes/${sol.id}.json`]: sol,
     [`respuestas/${sol.id}.json`]: resp,

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "solicitud_id": "sol-paleta-ej",
+  "tipo": "paleta",
+  "creada": "2026-03-12T11:00:00+01:00",
+  "estado": "ok",
+  "mensaje": "Paleta actualizada."
+}

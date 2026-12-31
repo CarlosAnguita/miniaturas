@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "sol-paleta-ej",
+  "tipo": "paleta",
+  "creada": "2026-03-12T10:50:00+01:00",
+  "inventario": [
+    {
+      "id": "rojo-base-01",
+      "nombre": "Rojo forja",
+      "marca": "Taller Norte",
+      "color": "#8b1e1e",
+      "tipo": "acrilica",
+      "gama": "base"
+    }
+  ],
+  "notas": "Revisa las carencias de luces."
+}

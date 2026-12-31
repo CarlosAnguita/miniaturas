@@ -45,6 +45,10 @@
       "type": "string",
       "enum": ["acrilica", "lavado", "contrast", "metalica", "imprimacion", "otra"]
     },
+    "gama_pintura": {
+      "type": "string",
+      "enum": ["base", "layer", "shade", "contrast", "tecnica", "general", "imprimacion", "barniz"]
+    },
     "pintura": {
       "type": "object",
       "additionalProperties": false,
@@ -55,6 +59,7 @@
         "marca": { "type": "string", "minLength": 1 },
         "color": { "$ref": "#/definitions/color" },
         "tipo": { "$ref": "#/definitions/tipo_pintura" },
+        "gama": { "$ref": "#/definitions/gama_pintura" },
         "notas": { "type": "string" }
       }
     },

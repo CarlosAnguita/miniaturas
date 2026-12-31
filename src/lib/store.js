@@ -24,6 +24,7 @@ import {
   demoClasificacion,
   demoGuiaRespuesta,
   demoInventario,
+  demoPaleta,
   demoProyectoListo,
   demoSolicitudGuia,
   seedDemoPhotos,
@@ -37,7 +38,8 @@ import {
   writeImmutable,
   writeJsonWithRetry,
 } from './github.js';
-import { mergeInventario, mergeProyecto } from './merge.js';
+import { inventariosMismasPinturas, mergeInventario, mergeProyecto } from './merge.js';
+import { sanitizePaleta } from './paleta.js';
 import { blobToBase64 } from './photos.js';
 import { createFotoQueue, documentosDeEnvio, ejecutarEnvio, isRetryableSendError } from './photo-queue.js';
 import { clasificacionesPinturasPendientes } from './pinturas-pendientes.js';
@@ -57,6 +59,7 @@ export const state = {
   demo: false,
   token: '',
   inventario: emptyInventario(),
+  paleta: null,
   proyectos: {},
   solicitudes: {},
   respuestas: {},
@@ -265,6 +268,7 @@ function snapshotKey() {
 async function persistLocal() {
   await kvSet(snapshotKey(), {
     inventario: state.inventario,
+    paleta: state.paleta,
     proyectos: state.proyectos,
     solicitudes: state.solicitudes,
     respuestas: state.respuestas,
@@ -280,6 +284,7 @@ async function restoreLocal() {
   const snap = await kvGet(snapshotKey());
   if (!snap) return;
   if (snap.inventario) state.inventario = sanitizeInventario(snap.inventario);
+  state.paleta = snap.paleta ? sanitizePaleta(snap.paleta) : null;
   state.proyectos = {};
   for (const p of Object.values(snap.proyectos || {})) {
     const clean = sanitizeProyecto(p);
@@ -364,13 +369,23 @@ export async function flushSync() {
   emit();
   try {
     if (state.dirtyInventario) {
-      const written = await writeJsonWithRetry(
-        state.token,
-        'inventario.json',
-        (remote) => documentoInventario(mergeInventario(state.inventario, remote, { deletedIds: state.deletedPaintIds })),
-        { message: 'Actualiza inventario' },
+      const current = await getJsonFile(state.token, 'inventario.json');
+      const merged = documentoInventario(
+        mergeInventario(state.inventario, current?.json, { deletedIds: state.deletedPaintIds }),
       );
-      state.inventario = sanitizeInventario(written.json);
+      const remotoIgual = current?.json && inventariosMismasPinturas(merged, current.json)
+        && state.deletedPaintIds.every((id) => !(current.json.pinturas || []).some((p) => p.id === id));
+      if (remotoIgual) {
+        state.inventario = sanitizeInventario(current.json);
+      } else {
+        const written = await writeJsonWithRetry(
+          state.token,
+          'inventario.json',
+          (remote) => documentoInventario(mergeInventario(state.inventario, remote, { deletedIds: state.deletedPaintIds })),
+          { message: 'Actualiza inventario' },
+        );
+        state.inventario = sanitizeInventario(written.json);
+      }
       state.dirtyInventario = false;
       state.deletedPaintIds = [];
     }
@@ -406,6 +421,7 @@ export async function pullRemote() {
       ? mergeInventario(state.inventario, inv.json, { deletedIds: state.deletedPaintIds })
       : sanitizeInventario(inv.json);
   }
+  await pullPaleta();
   const projFiles = await listDir(state.token, 'proyectos');
   for (const file of projFiles) {
     if (file.type !== 'file' || !file.name.endsWith('.json')) continue;
@@ -436,8 +452,28 @@ export async function pullRemote() {
   emit();
 }
 
+export async function pullPaleta() {
+  if (state.demo || !state.token) return state.paleta;
+  try {
+    const got = await getJsonFile(state.token, 'paleta.json');
+    state.paleta = got?.json ? sanitizePaleta(got.json) : null;
+  } catch (err) {
+    if (err?.status !== 404) state.syncError = err.message;
+  }
+  return state.paleta;
+}
+
 export function pendingSolicitudes() {
   return Object.values(state.solicitudes).filter((s) => !state.respuestas[s.id]);
+}
+
+export function pendingPaletaSolicitudes() {
+  const queued = (state.pendingEnvios || [])
+    .filter((item) => item.tipo === 'paleta')
+    .map((item) => ({ id: item.id, creada: item.createdAt ? new Date(item.createdAt).toISOString() : '' }));
+  const sent = pendingSolicitudes().filter((s) => s.tipo === 'paleta');
+  const seen = new Set(queued.map((item) => item.id));
+  return [...queued, ...sent.filter((s) => !seen.has(s.id))];
 }
 
 export function pendingPinturasClasificaciones() {
@@ -475,6 +511,9 @@ async function pollOnce() {
       const clean = sanitizeRespuesta(got?.json);
       if (clean) {
         state.respuestas[clean.solicitud_id] = clean;
+        if (clean.tipo === 'paleta' && clean.estado === 'ok') {
+          await pullPaleta();
+        }
         changed = true;
       }
     } catch (err) {
@@ -522,6 +561,19 @@ function maybeFinishDemoRequests() {
         estado: 'ok',
         pinturas: demoClasificacion('fotos/demo-botes.jpg'),
       });
+    } else if (sol.tipo === 'paleta') {
+      state.paleta = sanitizePaleta(demoPaleta({
+        inventarioActualizado: state.inventario.actualizado,
+        solicitudId: sol.id,
+      }));
+      state.respuestas[sol.id] = sanitizeRespuesta({
+        schema_version: 1,
+        solicitud_id: sol.id,
+        tipo: 'paleta',
+        creada: nowIso(),
+        estado: 'ok',
+        mensaje: 'Paleta de ejemplo actualizada.',
+      });
     } else {
       state.respuestas[sol.id] = sanitizeRespuesta(demoGuiaRespuesta(sol.id));
     }
@@ -550,11 +602,11 @@ export async function uploadSolicitud(solicitud) {
 }
 
 export function saveInventarioLocal(pinturas, deletedIds = []) {
-  state.inventario = {
+  state.inventario = sanitizeInventario({
     schema_version: 1,
     actualizado: nowIso(),
     pinturas,
-  };
+  });
   state.deletedPaintIds = [...new Set([...state.deletedPaintIds, ...deletedIds])];
   state.dirtyInventario = true;
   scheduleSync();
@@ -599,11 +651,15 @@ export async function enterDemo() {
   if (!state.inventario.pinturas.length || demoAntigua) {
     await seedDemoPhotos(saveFoto);
     state.inventario = demoInventario();
+    state.paleta = sanitizePaleta(demoPaleta({ inventarioActualizado: state.inventario.actualizado }));
     const proyecto = demoProyectoListo();
     const solicitud = demoSolicitudGuia();
     state.proyectos = { [proyecto.id]: proyecto };
     state.solicitudes = { [solicitud.id]: solicitud };
     state.respuestas = { [solicitud.id]: sanitizeRespuesta(demoGuiaRespuesta(solicitud.id)) };
+    await persistLocal();
+  } else if (!state.paleta) {
+    state.paleta = sanitizePaleta(demoPaleta({ inventarioActualizado: state.inventario.actualizado }));
     await persistLocal();
   }
   await ensureFoto('fotos/demo-frontal.jpg');

@@ -1,15 +1,21 @@
 import { h, clear } from './lib/dom.js';
 import {
   ETIQUETAS_FASE,
+  ETIQUETAS_GAMA,
   ETIQUETAS_MATERIAL,
   ETIQUETAS_ROL,
   ETIQUETAS_TIPO,
+  GAMAS,
   TIPOS_PINTURA,
   zonasConAjustes,
   possibleDuplicate,
   SCHEMA_VERSION,
   nowIso,
 } from './lib/contract.js';
+import {
+  agruparPinturasPaleta,
+  inventarioCambioDesdePaleta,
+} from './lib/paleta.js';
 import { TOKEN_HELP_URL } from './lib/github.js';
 import { makeId, fotoPath } from './lib/ids.js';
 import { ATAJOS } from './lib/light.js';
@@ -25,6 +31,8 @@ import {
   waitTooLongMs,
   pendingSolicitudes,
   pendingPinturasClasificaciones,
+  pendingPaletaSolicitudes,
+  pullPaleta,
   resolvePinturasSolicitud,
   saveInventarioLocal,
   saveProyectoLocal,
@@ -55,6 +63,8 @@ const ui = {
   review: null,
   connectToken: '',
   editingPaint: null,
+  paletaSeccion: 'pinturas',
+  paletaNotas: '',
   zoneEdit: null,
   revisionText: '',
   waitTimer: null,
@@ -213,6 +223,7 @@ function navBar() {
     { class: 'nav' },
     item('Inicio', '/', name === 'inicio' || name === ''),
     item('Inventario', '/inventario', name === 'inventario' || name === 'revision'),
+    item('Paleta', '/paleta', name === 'paleta'),
     item('Nuevo proyecto', '/nuevo', name === 'nuevo'),
   );
 }
@@ -518,7 +529,7 @@ async function renderInventario(root) {
         dataset: { testid: 'add-paint-manual' },
         text: 'Añadir una pintura a mano',
         onClick: () => {
-          ui.editingPaint = { id: '', nombre: '', marca: '', color: '#2f5d50', tipo: 'acrilica', notas: '' };
+          ui.editingPaint = { id: '', nombre: '', marca: '', color: '#2f5d50', tipo: 'acrilica', gama: '', notas: '' };
           render();
         },
       }),
@@ -543,6 +554,7 @@ function paintEditor() {
       onInput: (e) => { p.color = e.target.value; },
     })),
     h('label', { class: 'field' }, 'Tipo', tipoSelect(p.tipo, (v) => { p.tipo = v; })),
+    h('label', { class: 'field' }, 'Gama', gamaSelect(p.gama || '', (v) => { p.gama = v; })),
     field('Notas', p.notas || '', (v) => { p.notas = v; }),
     h('div', { class: 'btn-row' },
       h('button', {
@@ -551,14 +563,21 @@ function paintEditor() {
         text: 'Guardar',
         onClick: () => {
           const pinturas = [...state.inventario.pinturas];
+          const id = p.id || makeId('pintura');
+          const prev = pinturas.find((x) => x.id === id) || {};
           const item = {
-            id: p.id || makeId('pintura'),
+            ...prev,
+            id,
             nombre: (p.nombre || '').trim() || 'Pintura sin nombre',
             color: p.color,
             tipo: p.tipo || 'acrilica',
           };
           if (p.marca?.trim()) item.marca = p.marca.trim();
+          else delete item.marca;
+          if (p.gama) item.gama = p.gama;
+          else delete item.gama;
           if (p.notas?.trim()) item.notas = p.notas.trim();
+          else delete item.notas;
           const idx = pinturas.findIndex((x) => x.id === item.id);
           if (idx >= 0) pinturas[idx] = item;
           else pinturas.push(item);
@@ -584,6 +603,17 @@ function tipoSelect(value, onChange) {
   const sel = h('select', { onChange: (e) => onChange(e.target.value) });
   for (const t of TIPOS_PINTURA) sel.append(h('option', { value: t, text: ETIQUETAS_TIPO[t] }));
   sel.value = value || 'acrilica';
+  return sel;
+}
+
+function gamaSelect(value, onChange, testid = 'gama-select') {
+  const sel = h('select', {
+    dataset: { testid },
+    onChange: (e) => onChange(e.target.value),
+  });
+  sel.append(h('option', { value: '', text: 'Sin clasificar' }));
+  for (const g of GAMAS) sel.append(h('option', { value: g, text: ETIQUETAS_GAMA[g] }));
+  sel.value = value || '';
   return sel;
 }
 
@@ -925,6 +955,15 @@ async function renderEspera(root, id) {
     go(`/revision/${id}`);
     return;
   }
+  if (resp.tipo === 'paleta' && resp.estado === 'ok') {
+    try {
+      await pullPaleta();
+    } catch (err) {
+      ui.error = err.message;
+    }
+    go('/paleta');
+    return;
+  }
   if (sol.proyecto_id) go(`/resultado/${sol.proyecto_id}`);
 }
 
@@ -1001,6 +1040,7 @@ function renderRevision(root, id) {
         marca: p.marca || '',
         color: p.color,
         tipo: p.tipo,
+        gama: p.gama || '',
         confianza: p.confianza,
         duda: p.duda || '',
         duplicada_de: p.duplicada_de || '',
@@ -1030,7 +1070,8 @@ function renderRevision(root, id) {
         }) : null,
         h('div', { class: 'stack' },
           h('strong', { text: item.nombre || 'Sin nombre' }),
-          h('span', { class: 'muted', text: ETIQUETAS_TIPO[item.tipo] || item.tipo }),
+          h('span', { class: 'muted', text: [ETIQUETAS_TIPO[item.tipo] || item.tipo, item.gama ? ETIQUETAS_GAMA[item.gama] : '']
+            .filter(Boolean).join(' · ') }),
         ),
         h('span', {
           class: `badge ${item.confianza === 'alta' ? 'ok' : item.confianza === 'media' ? 'warn' : 'bad'}`,
@@ -1069,6 +1110,7 @@ function renderRevision(root, id) {
           field('Marca', item.marca, (v) => { item.marca = v; }),
           h('label', { class: 'field' }, 'Color', h('input', { type: 'color', value: item.color, onInput: (e) => { item.color = e.target.value; } })),
           h('label', { class: 'field' }, 'Tipo', tipoSelect(item.tipo, (v) => { item.tipo = v; })),
+          h('label', { class: 'field' }, 'Gama', gamaSelect(item.gama || '', (v) => { item.gama = v; }, `rev-gama-${item.key}`)),
         ),
       );
     }
@@ -1091,6 +1133,7 @@ function renderRevision(root, id) {
             tipo: item.tipo,
           };
           if (item.marca.trim()) nuevo.marca = item.marca.trim();
+          if (item.gama) nuevo.gama = item.gama;
           pinturas.push(nuevo);
         }
         saveInventarioLocal(pinturas);
@@ -1141,6 +1184,287 @@ async function pintarRecortes() {
     const side = Math.min(img.width, img.height) * 0.28;
     ctx.drawImage(img, cx - side / 2, cy - side / 2, side, side, 0, 0, size, size);
   }
+}
+
+function muestraPintura(id, inventario = state.inventario.pinturas) {
+  const pintura = paintById(id, inventario);
+  if (!pintura) {
+    return h(
+      'div',
+      { class: 'muestra-pintura missing', dataset: { testid: `paleta-falta-${id}` } },
+      h('div', { class: 'swatch missing' }),
+      h('div', { class: 'stack' },
+        h('strong', { text: 'Ya no está en el inventario' }),
+        h('span', { class: 'muted', text: id }),
+      ),
+    );
+  }
+  return h(
+    'div',
+    { class: 'muestra-pintura' },
+    h('div', { class: 'swatch', style: { background: pintura.color } }),
+    h('div', { class: 'stack' },
+      h('strong', { text: pintura.nombre }),
+      h('span', { class: 'muted', text: pintura.marca || 'Sin marca' }),
+    ),
+  );
+}
+
+function paletaChips() {
+  const items = [
+    ['pinturas', 'Pinturas'],
+    ['rampas', 'Rampas'],
+    ['valoracion', 'Valoración'],
+    ['ideas', 'Ideas de esquemas'],
+  ];
+  return h(
+    'div',
+    { class: 'paleta-chips', dataset: { testid: 'paleta-chips' } },
+    items.map(([id, label]) => h('button', {
+      class: `chip${ui.paletaSeccion === id ? ' selected' : ''}`,
+      type: 'button',
+      dataset: { testid: `paleta-chip-${id}` },
+      text: label,
+      onClick: () => { ui.paletaSeccion = id; render(); },
+    })),
+  );
+}
+
+function seccionPedirPaleta() {
+  const pendientes = pendingPaletaSolicitudes();
+  const box = h('section', { class: 'card stack', dataset: { testid: 'paleta-pedir' } });
+  if (pendientes.length) {
+    const actual = pendientes[0];
+    box.append(
+      h('p', {
+        dataset: { testid: 'paleta-pendiente' },
+        text: 'Hay una solicitud de paleta pendiente. Pincelín está trabajando.',
+      }),
+      h('button', {
+        class: 'btn',
+        type: 'button',
+        dataset: { testid: 'paleta-ver-espera' },
+        text: 'Ver espera',
+        onClick: () => go(`/espera/${actual.id}`),
+      }),
+    );
+  }
+  box.append(
+    h('label', { class: 'field' }, 'Nota para Pincelín (opcional)', h('textarea', {
+      dataset: { testid: 'paleta-notas' },
+      value: ui.paletaNotas,
+      onInput: (e) => { ui.paletaNotas = e.target.value; },
+    })),
+    h('button', {
+      class: 'btn primary block',
+      type: 'button',
+      dataset: { testid: 'pedir-paleta' },
+      disabled: pendientes.length > 0,
+      text: 'Pedir actualización a Pincelín',
+      onClick: () => pedirPaleta(),
+    }),
+  );
+  return box;
+}
+
+async function pedirPaleta() {
+  ui.error = '';
+  ui.busy = 'Preparando la solicitud…';
+  render();
+  try {
+    const sol = {
+      schema_version: SCHEMA_VERSION,
+      id: makeId('sol'),
+      tipo: 'paleta',
+      creada: nowIso(),
+      inventario: state.inventario.pinturas,
+    };
+    if (ui.paletaNotas.trim()) sol.notas = ui.paletaNotas.trim();
+    await submitEnvio({
+      id: sol.id,
+      fotos: [],
+      proyecto: null,
+      solicitud: sol,
+    });
+    ui.paletaNotas = '';
+    ui.busy = '';
+    go(`/espera/${sol.id}`);
+  } catch (err) {
+    ui.busy = '';
+    ui.error = err.message;
+    render();
+  }
+}
+
+function renderPaletaPinturas() {
+  const grupos = agruparPinturasPaleta(state.inventario.pinturas);
+  const wrap = h('div', { class: 'stack', dataset: { testid: 'paleta-pinturas' } });
+  if (!grupos.length) {
+    wrap.append(h('p', { class: 'muted', text: 'Aún no hay pinturas en el inventario.' }));
+    return wrap;
+  }
+  for (const grupo of grupos) {
+    const gama = grupo.gama;
+    const titulo = ETIQUETAS_GAMA[gama] || 'Sin clasificar';
+    const section = h(
+      'section',
+      { class: 'card stack', dataset: { testid: `paleta-grupo-${gama || 'sin'}` } },
+      h('div', { class: 'row paleta-grupo-cabeza' },
+        h('h2', { text: titulo }),
+        h('span', { class: 'badge', dataset: { testid: `paleta-contador-${gama || 'sin'}` }, text: String(grupo.pinturas.length) }),
+      ),
+    );
+    for (const p of grupo.pinturas) {
+      section.append(
+        h(
+          'button',
+          {
+            class: 'paint-item',
+            type: 'button',
+            dataset: { testid: `paleta-pintura-${p.id}` },
+            onClick: () => { ui.editingPaint = { ...p, gama: p.gama || '' }; render(); },
+          },
+          h('div', { class: 'swatch', style: { background: p.color } }),
+          h('div', { class: 'stack' },
+            h('strong', { text: p.nombre }),
+            h('span', { class: 'muted', text: p.marca || 'Sin marca' }),
+          ),
+          p.tipo === 'metalica' ? h('span', { class: 'badge', dataset: { testid: 'etiqueta-metalica' }, text: 'Metálica' }) : null,
+        ),
+      );
+    }
+    wrap.append(section);
+  }
+  return wrap;
+}
+
+function renderPaletaRampas() {
+  const wrap = h('div', { class: 'stack', dataset: { testid: 'paleta-rampas' } });
+  const rampas = state.paleta?.rampas || [];
+  if (!rampas.length) {
+    wrap.append(h('p', { class: 'muted', text: 'Pincelín aún no ha propuesto rampas.' }));
+    return wrap;
+  }
+  for (const rampa of rampas) {
+    const card = h('section', { class: 'card stack', dataset: { testid: `rampa-${rampa.id}` } },
+      h('h2', { text: rampa.nombre }),
+    );
+    const tira = h('div', { class: 'rampa-tira' });
+    for (const id of rampa.pasos) {
+      const pintura = paintById(id);
+      tira.append(
+        h(
+          'div',
+          { class: `rampa-paso${pintura ? '' : ' missing'}`, dataset: { testid: pintura ? `rampa-paso-${id}` : `paleta-falta-${id}` } },
+          h('div', { class: `swatch${pintura ? '' : ' missing'}`, style: pintura ? { background: pintura.color } : {} }),
+          h('span', { text: pintura ? pintura.nombre : 'Ya no está en el inventario' }),
+        ),
+      );
+    }
+    card.append(tira);
+    if (rampa.sombra) {
+      card.append(
+        h('p', { class: 'muted', text: 'Lavado de sombra' }),
+        muestraPintura(rampa.sombra),
+      );
+    }
+    if (rampa.nota) card.append(h('p', { text: rampa.nota }));
+    wrap.append(card);
+  }
+  return wrap;
+}
+
+function renderPaletaValoracion() {
+  const paleta = state.paleta;
+  const wrap = h('div', { class: 'stack', dataset: { testid: 'paleta-valoracion' } });
+  if (!paleta) return wrap;
+  const texto = h('section', { class: 'card stack' }, h('h2', { text: 'Valoración' }));
+  for (const parrafo of String(paleta.valoracion || '').split(/\n\n+/).filter(Boolean)) {
+    texto.append(h('p', { text: parrafo }));
+  }
+  wrap.append(texto);
+  if (paleta.fortalezas?.length) {
+    const forts = h('section', { class: 'card stack' }, h('h2', { text: 'Fortalezas' }));
+    for (const f of paleta.fortalezas) forts.append(h('p', { text: f }));
+    wrap.append(forts);
+  }
+  if (paleta.carencias?.length) {
+    const cars = h('section', { class: 'card stack' }, h('h2', { text: 'Carencias' }));
+    for (const c of paleta.carencias) {
+      cars.append(
+        h('div', { class: 'stack carencia' },
+          h('strong', { text: c.falta }),
+          h('p', { text: c.por_que }),
+          c.sugerencia ? h('p', { class: 'muted', text: c.sugerencia }) : null,
+        ),
+      );
+    }
+    wrap.append(cars);
+  }
+  return wrap;
+}
+
+function renderPaletaIdeas() {
+  const wrap = h('div', { class: 'stack', dataset: { testid: 'paleta-ideas' } });
+  const ideas = state.paleta?.ideas || [];
+  if (!ideas.length) {
+    wrap.append(h('p', { class: 'muted', text: 'Pincelín aún no ha propuesto ideas de esquemas.' }));
+    return wrap;
+  }
+  for (const idea of ideas) {
+    const card = h('section', { class: 'card stack', dataset: { testid: `idea-${idea.id}` } },
+      h('h2', { text: idea.nombre }),
+      h('p', { text: idea.descripcion }),
+    );
+    for (const color of idea.colores) {
+      card.append(
+        h('div', { class: 'idea-color' },
+          h('span', { class: 'badge', text: ETIQUETAS_ROL[color.rol] || color.rol }),
+          muestraPintura(color.pintura_id),
+          color.explicacion ? h('p', { class: 'muted', text: color.explicacion }) : null,
+        ),
+      );
+    }
+    wrap.append(card);
+  }
+  return wrap;
+}
+
+async function renderPaleta(root) {
+  const paleta = state.paleta;
+  root.append(
+    header('Paleta', 'Tus pinturas y la valoración de Pincelín'),
+    ...banners(),
+  );
+  if (inventarioCambioDesdePaleta(state.inventario, paleta)) {
+    root.append(h('div', {
+      class: 'banner aviso-paleta',
+      dataset: { testid: 'aviso-inventario-cambiado' },
+      text: 'Tu inventario ha cambiado desde la última valoración',
+    }));
+  }
+  if (!paleta) {
+    root.append(
+      paletaChips(),
+      h(
+        'section',
+        { class: 'card stack', dataset: { testid: 'paleta-vacia' } },
+        h('h1', { text: 'Aún no hay paleta' }),
+        h('p', { text: 'Pincelín generará la valoración, las rampas y las ideas de esquemas a partir de tu inventario.' }),
+      ),
+      seccionPedirPaleta(),
+    );
+    if (ui.paletaSeccion === 'pinturas') root.append(renderPaletaPinturas());
+    if (ui.editingPaint) root.append(paintEditor());
+    return;
+  }
+  root.append(paletaChips());
+  if (ui.paletaSeccion === 'pinturas') root.append(renderPaletaPinturas());
+  else if (ui.paletaSeccion === 'rampas') root.append(renderPaletaRampas());
+  else if (ui.paletaSeccion === 'valoracion') root.append(renderPaletaValoracion());
+  else root.append(renderPaletaIdeas());
+  root.append(seccionPedirPaleta());
+  if (ui.editingPaint) root.append(paintEditor());
 }
 
 function emptyProjectDraft() {
@@ -1934,6 +2258,8 @@ export async function render() {
       renderFotosBotes(shell);
     } else if (ui.route.name === 'inventario') {
       await renderInventario(shell);
+    } else if (ui.route.name === 'paleta') {
+      await renderPaleta(shell);
     } else if (ui.route.name === 'nuevo') {
       await renderNuevo(shell);
     } else if (ui.route.name === 'espera') {
@@ -1964,6 +2290,7 @@ export function startApp(root) {
   window.addEventListener('hashchange', () => {
     closeCamera();
     ui.error = '';
+    ui.editingPaint = null;
     render();
   });
   subscribe(() => {

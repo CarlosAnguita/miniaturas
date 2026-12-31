@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "actualizado": "2026-03-12T11:00:00+01:00",
+  "inventario_actualizado": "2026-03-12T10:15:00+01:00",
+  "valoracion": "Inventario corto pero usable para una figura de práctica.\n\nFalta una luz de rojo y un dorado.",
+  "fortalezas": [
+    "Hay imprimación, base roja, piel y un lavado."
+  ],
+  "carencias": [
+    {
+      "falta": "Un rojo de luces",
+      "por_que": "Rojo forja solo cubre la base.",
+      "sugerencia": "Mezcla Rojo forja con un hueso cuando lo tengas."
+    }
+  ],
+  "rampas": [
+    {
+      "id": "rampa-rojo",
+      "nombre": "Rojo de base",
+      "pasos": ["rojo-base-01", "piel-media-01"],
+      "sombra": "lavado-sombra-01",
+      "nota": "Ejemplo mínimo de rampa con el inventario de prueba."
+    }
+  ],
+  "ideas": [
+    {
+      "id": "idea-escudo",
+      "nombre": "Escudo rojo",
+      "descripcion": "Rojo en el escudo, piel en la cara y metal en el arma.",
+      "colores": [
+        {
+          "rol": "dominante",
+          "pintura_id": "rojo-base-01",
+          "explicacion": "El rojo marca el escudo."
+        },
+        {
+          "rol": "secundario",
+          "pintura_id": "piel-media-01",
+          "explicacion": "La piel centra la cara."
+        }
+      ]
+    }
+  ]
+}

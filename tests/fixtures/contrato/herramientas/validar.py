@@ -23,7 +23,7 @@ FECHA_RE = re.compile(
 )
 FOTO_RE = re.compile(r"^fotos/[a-z0-9-]{3,64}\.jpg$")
 
-TIPOS_DOC = ("inventario", "proyecto", "solicitud", "respuesta")
+TIPOS_DOC = ("inventario", "proyecto", "solicitud", "respuesta", "paleta")
 
 
 class ErrorValidacion(Exception):
@@ -313,6 +313,8 @@ def detectar_tipo(ruta: str, datos: Any) -> str | None:
     padre = os.path.basename(os.path.dirname(os.path.abspath(ruta)))
     if nombre == "inventario.json":
         return "inventario"
+    if nombre == "paleta.json":
+        return "paleta"
     if padre == "proyectos":
         return "proyecto"
     if padre == "solicitudes":
@@ -324,7 +326,9 @@ def detectar_tipo(ruta: str, datos: Any) -> str | None:
             return "inventario"
         if "solicitud_id" in datos and "estado" in datos:
             return "respuesta"
-        if "tipo" in datos and datos.get("tipo") in ("pinturas", "guia") and "creada" in datos:
+        if "rampas" in datos and "ideas" in datos and "inventario_actualizado" in datos:
+            return "paleta"
+        if "tipo" in datos and datos.get("tipo") in ("pinturas", "guia", "paleta") and "creada" in datos:
             return "solicitud"
         if "pasos_hechos" in datos and "fotos" in datos:
             return "proyecto"
@@ -627,6 +631,7 @@ def esquema_de(tipo: str) -> str:
         "proyecto": "proyecto.schema.json",
         "solicitud": "solicitud.schema.json",
         "respuesta": "respuesta.schema.json",
+        "paleta": "paleta.schema.json",
     }[tipo]
 
 
@@ -692,7 +697,7 @@ def buscar_solicitud_para_respuesta(
             if (
                 isinstance(cargada, dict)
                 and cargada.get("id") == sid
-                and cargada.get("tipo") in ("pinturas", "guia")
+                and cargada.get("tipo") in ("pinturas", "guia", "paleta")
                 and "estado" not in cargada
             ):
                 return cargada
@@ -733,6 +738,9 @@ def archivos_contrato(raiz: str) -> list[str]:
     inventario = os.path.join(raiz, "inventario.json")
     if os.path.isfile(inventario):
         rutas.append(inventario)
+    paleta = os.path.join(raiz, "paleta.json")
+    if os.path.isfile(paleta):
+        rutas.append(paleta)
     for carpeta in ("proyectos", "solicitudes", "respuestas"):
         directorio = os.path.join(raiz, carpeta)
         if not os.path.isdir(directorio):

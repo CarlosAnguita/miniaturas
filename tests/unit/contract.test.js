@@ -18,19 +18,21 @@ test('los ids generados cumplen el contrato', () => {
   assert.match(id, /^[a-z0-9-]{3,64}$/);
 });
 
-test('el inventario ignora pinturas sin color válido y campos desconocidos', () => {
+test('el inventario ignora pinturas sin color válido y conserva gama y campos desconocidos', () => {
   const inv = sanitizeInventario({
     schema_version: 1,
     actualizado: '2026-01-01T00:00:00.000Z',
     extra: true,
     pinturas: [
-      { id: 'pintura-ok', nombre: 'Verde', color: '#2F5D50', tipo: 'acrilica', raro: 1 },
+      { id: 'pintura-ok', nombre: 'Verde', color: '#2F5D50', tipo: 'acrilica', gama: 'base', raro: 1 },
       { id: 'mala', nombre: 'X', color: 'rojo', tipo: 'acrilica' },
     ],
   });
   assert.equal(inv.pinturas.length, 1);
   assert.equal(inv.pinturas[0].color, '#2f5d50');
-  assert.equal(inv.pinturas[0].raro, undefined);
+  assert.equal(inv.pinturas[0].gama, 'base');
+  assert.equal(inv.pinturas[0].raro, 1);
+  assert.equal(inv.extra, undefined);
 });
 
 test('partes vacías exigen resultado y nota y se marcan como faltantes', () => {
