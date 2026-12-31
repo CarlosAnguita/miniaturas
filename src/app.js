@@ -65,6 +65,7 @@ const ui = {
   editingPaint: null,
   paletaSeccion: 'pinturas',
   paletaNotas: '',
+  paletaGruposCerrados: {},
   zoneEdit: null,
   revisionText: '',
   waitTimer: null,
@@ -1305,21 +1306,30 @@ function renderPaletaPinturas() {
   }
   for (const grupo of grupos) {
     const gama = grupo.gama;
+    const clave = gama || 'sin';
     const titulo = ETIQUETAS_GAMA[gama] || 'Sin clasificar';
-    const section = h(
-      'section',
-      { class: 'card stack', dataset: { testid: `paleta-grupo-${gama || 'sin'}` } },
-      h('div', { class: 'row paleta-grupo-cabeza' },
+    const abierto = !ui.paletaGruposCerrados[clave];
+    const section = h('details', {
+      class: 'card paleta-grupo',
+      dataset: { testid: `paleta-grupo-${clave}` },
+      open: abierto,
+      onToggle: (e) => {
+        ui.paletaGruposCerrados[clave] = !e.target.open;
+      },
+    });
+    section.append(
+      h('summary', { class: 'paleta-grupo-cabeza' },
         h('h2', { text: titulo }),
-        h('span', { class: 'badge', dataset: { testid: `paleta-contador-${gama || 'sin'}` }, text: String(grupo.pinturas.length) }),
+        h('span', { class: 'badge', dataset: { testid: `paleta-contador-${clave}` }, text: String(grupo.pinturas.length) }),
       ),
     );
+    const grid = h('div', { class: 'paleta-grid' });
     for (const p of grupo.pinturas) {
-      section.append(
+      grid.append(
         h(
           'button',
           {
-            class: 'paint-item',
+            class: 'paleta-celda',
             type: 'button',
             dataset: { testid: `paleta-pintura-${p.id}` },
             onClick: () => { ui.editingPaint = { ...p, gama: p.gama || '' }; render(); },
@@ -1328,11 +1338,12 @@ function renderPaletaPinturas() {
           h('div', { class: 'stack' },
             h('strong', { text: p.nombre }),
             h('span', { class: 'muted', text: p.marca || 'Sin marca' }),
+            p.tipo === 'metalica' ? h('span', { class: 'badge', dataset: { testid: 'etiqueta-metalica' }, text: 'Metálica' }) : null,
           ),
-          p.tipo === 'metalica' ? h('span', { class: 'badge', dataset: { testid: 'etiqueta-metalica' }, text: 'Metálica' }) : null,
         ),
       );
     }
+    section.append(grid);
     wrap.append(section);
   }
   return wrap;

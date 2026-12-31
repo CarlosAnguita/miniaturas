@@ -49,14 +49,14 @@ test('agrupa por gama y ordena de oscuro a claro dentro de la familia', () => {
   assert.deepEqual(orden, ['p-piel', 'p-rojo', 'p-base', 'p-luz', 'p-lavado', 'p-metal']);
 });
 
-test('fusiona inventario por id, respeta lo remoto más reciente y conserva extras', () => {
+test('fusiona por dirtyIds: lo no tocado viene de remoto y conserva extras', () => {
   const merged = mergeInventario(
     {
       schema_version: 1,
-      actualizado: '2026-02-01T00:00:00.000Z',
+      actualizado: '2026-04-01T00:00:00.000Z',
       pinturas: [
-        { id: 'pintura-a', nombre: 'Local', color: '#111111', tipo: 'acrilica', gama: 'base', raro: 'local' },
-        { id: 'pintura-c', nombre: 'Solo local', color: '#333333', tipo: 'otra' },
+        { id: 'pintura-a', nombre: 'Local vieja', color: '#111111', tipo: 'acrilica', gama: 'base', raro: 'local' },
+        { id: 'pintura-c', nombre: 'Editada C', color: '#333333', tipo: 'otra' },
       ],
     },
     {
@@ -65,8 +65,10 @@ test('fusiona inventario por id, respeta lo remoto más reciente y conserva extr
       pinturas: [
         { id: 'pintura-a', nombre: 'Remota nueva', color: '#111111', tipo: 'acrilica', gama: 'layer', raro: 'remoto' },
         { id: 'pintura-b', nombre: 'Añadida', color: '#222222', tipo: 'lavado', gama: 'shade' },
+        { id: 'pintura-c', nombre: 'C remota', color: '#333333', tipo: 'otra' },
       ],
     },
+    { dirtyIds: ['pintura-c'] },
   );
   const byId = Object.fromEntries(merged.pinturas.map((p) => [p.id, p]));
   assert.equal(merged.pinturas.length, 3);
@@ -74,28 +76,7 @@ test('fusiona inventario por id, respeta lo remoto más reciente y conserva extr
   assert.equal(byId['pintura-a'].gama, 'layer');
   assert.equal(byId['pintura-a'].raro, 'remoto');
   assert.equal(byId['pintura-b'].gama, 'shade');
-  assert.equal(byId['pintura-c'].nombre, 'Solo local');
-});
-
-test('si lo local es más reciente, gana la edición local y no pierde extras remotos de otras pinturas', () => {
-  const merged = mergeInventario(
-    {
-      schema_version: 1,
-      actualizado: '2026-04-01T00:00:00.000Z',
-      pinturas: [{ id: 'pintura-a', nombre: 'Editada', color: '#111111', tipo: 'acrilica', gama: 'base' }],
-    },
-    {
-      schema_version: 1,
-      actualizado: '2026-03-01T00:00:00.000Z',
-      pinturas: [
-        { id: 'pintura-a', nombre: 'Vieja', color: '#111111', tipo: 'acrilica' },
-        { id: 'pintura-b', nombre: 'Remota', color: '#222222', tipo: 'lavado', lote: 7 },
-      ],
-    },
-  );
-  const byId = Object.fromEntries(merged.pinturas.map((p) => [p.id, p]));
-  assert.equal(byId['pintura-a'].nombre, 'Editada');
-  assert.equal(byId['pintura-b'].lote, 7);
+  assert.equal(byId['pintura-c'].nombre, 'Editada C');
 });
 
 test('detecta inventarios equivalentes aunque cambie el orden', () => {
@@ -150,4 +131,8 @@ test('avisa si el inventario es posterior a la paleta', () => {
     { actualizado: '2026-04-01T00:00:00.000Z' },
     { inventario_actualizado: '2026-04-01T00:00:00.000Z' },
   ), false);
+  assert.equal(inventarioCambioDesdePaleta(
+    { actualizado: '2026-03-12T09:30:00.000Z' },
+    { inventario_actualizado: '2026-03-12T10:00:00+01:00' },
+  ), true);
 });

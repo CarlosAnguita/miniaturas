@@ -1,7 +1,15 @@
 import { documentoInventario, documentoProyecto, nowIso, sanitizeInventario, sanitizeProyecto } from './contract.js';
 
-function byTime(a, b) {
-  return String(a || '').localeCompare(String(b || ''));
+export function compareFechas(a, b) {
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  const na = Number.isFinite(ta) ? ta : 0;
+  const nb = Number.isFinite(tb) ? tb : 0;
+  return na - nb;
+}
+
+function fechaMasReciente(a, b) {
+  return compareFechas(a, b) >= 0 ? a : b;
 }
 
 function pinturasPorId(pinturas) {
@@ -21,26 +29,30 @@ export function inventariosMismasPinturas(a, b) {
   return norm(left) === norm(right);
 }
 
-export function mergeInventario(local, remote, { deletedIds = [] } = {}) {
+export function mergeInventario(local, remote, { deletedIds = [], dirtyIds = [] } = {}) {
   const loc = sanitizeInventario(local || {});
   const rem = sanitizeInventario(remote || {});
   const deleted = new Set(deletedIds);
+  const dirty = new Set(dirtyIds);
   const localMap = pinturasPorId(loc.pinturas);
   const remoteMap = pinturasPorId(rem.pinturas);
-  const localNewer = byTime(loc.actualizado, rem.actualizado) >= 0;
-  const ids = new Set([...remoteMap.keys(), ...localMap.keys()]);
   const pinturas = [];
-  for (const id of ids) {
+  const seen = new Set();
+
+  for (const [id, remP] of remoteMap) {
     if (deleted.has(id)) continue;
-    const locP = localMap.get(id);
-    const remP = remoteMap.get(id);
-    if (locP && remP) pinturas.push(localNewer ? locP : remP);
-    else pinturas.push(locP || remP);
+    if (dirty.has(id) && localMap.has(id)) pinturas.push(localMap.get(id));
+    else pinturas.push(remP);
+    seen.add(id);
   }
-  const actualizado = byTime(loc.actualizado, rem.actualizado) >= 0 ? loc.actualizado : rem.actualizado;
+  for (const [id, locP] of localMap) {
+    if (seen.has(id) || deleted.has(id)) continue;
+    if (dirty.has(id)) pinturas.push(locP);
+  }
+
   return documentoInventario({
     schema_version: 1,
-    actualizado: actualizado || nowIso(),
+    actualizado: fechaMasReciente(loc.actualizado, rem.actualizado) || nowIso(),
     pinturas,
   });
 }
@@ -50,7 +62,7 @@ export function mergeProyecto(local, remote) {
   const rem = sanitizeProyecto(remote);
   if (!loc) return rem;
   if (!rem) return loc;
-  const localNewer = byTime(loc.actualizado, rem.actualizado) >= 0;
+  const localNewer = compareFechas(loc.actualizado, rem.actualizado) >= 0;
   const newer = localNewer ? loc : rem;
   const older = localNewer ? rem : loc;
   const pasos = [...new Set([...(older.pasos_hechos || []), ...(newer.pasos_hechos || [])])];
@@ -71,5 +83,5 @@ export function mergeProyecto(local, remote) {
 export function mergeJsonByActualizado(local, remote) {
   if (!remote) return local;
   if (!local) return remote;
-  return byTime(local.actualizado || local.creada, remote.actualizado || remote.creada) >= 0 ? local : remote;
+  return compareFechas(local.actualizado || local.creada, remote.actualizado || remote.creada) >= 0 ? local : remote;
 }

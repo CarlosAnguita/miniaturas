@@ -83,6 +83,7 @@ test('un conflicto entre dos dispositivos se fusiona y reintenta', async () => {
         pinturas: [{ id: 'plata-01', nombre: 'Plata vieja', color: '#b0b4b8', tipo: 'metalica' }],
       },
       actual,
+      { dirtyIds: ['plata-01'] },
     ),
   );
   assert.equal(puts, 2);

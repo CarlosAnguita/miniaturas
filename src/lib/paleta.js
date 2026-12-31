@@ -169,5 +169,8 @@ export function sanitizePaleta(raw) {
 
 export function inventarioCambioDesdePaleta(inventario, paleta) {
   if (!paleta?.inventario_actualizado || !inventario?.actualizado) return false;
-  return String(inventario.actualizado).localeCompare(String(paleta.inventario_actualizado)) > 0;
+  const inv = Date.parse(inventario.actualizado);
+  const pal = Date.parse(paleta.inventario_actualizado);
+  if (!Number.isFinite(inv) || !Number.isFinite(pal)) return false;
+  return inv > pal;
 }
