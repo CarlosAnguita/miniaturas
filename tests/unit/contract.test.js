@@ -159,6 +159,7 @@ test('fusiona inventario y une pasos hechos', () => {
       actualizado: '2026-01-01T00:00:00.000Z',
       pinturas: [{ id: 'pintura-b', nombre: 'Remota', color: '#222222', tipo: 'lavado' }],
     },
+    { dirtyIds: ['pintura-a'] },
   );
   assert.equal(merged.pinturas.length, 2);
   const proy = mergeProyecto(
@@ -231,6 +232,7 @@ test('reintenta un 409 fusionando el remoto', async () => {
         pinturas: [{ id: 'pintura-a', nombre: 'Local', color: '#111111', tipo: 'acrilica' }],
       },
       remote,
+      { dirtyIds: ['pintura-a'] },
     ),
   );
   assert.equal(puts, 2);

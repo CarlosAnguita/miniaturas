@@ -1,6 +1,7 @@
 import {
   emptyInventario,
   documentoInventario,
+  documentoPintura,
   documentoProyecto,
   documentoSolicitud,
   sanitizeInventario,
@@ -65,6 +66,7 @@ export const state = {
   respuestas: {},
   fotosUrls: {},
   deletedPaintIds: [],
+  dirtyPaintIds: [],
   dirtyInventario: false,
   dirtyProyectos: {},
   syncStatus: 'idle',
@@ -273,6 +275,7 @@ async function persistLocal() {
     solicitudes: state.solicitudes,
     respuestas: state.respuestas,
     deletedPaintIds: state.deletedPaintIds,
+    dirtyPaintIds: state.dirtyPaintIds,
     dirtyInventario: state.dirtyInventario,
     dirtyProyectos: state.dirtyProyectos,
     pendingReview: state.pendingReview,
@@ -301,7 +304,13 @@ async function restoreLocal() {
     if (clean) state.respuestas[clean.solicitud_id] = clean;
   }
   state.deletedPaintIds = Array.isArray(snap.deletedPaintIds) ? snap.deletedPaintIds : [];
+  state.dirtyPaintIds = Array.isArray(snap.dirtyPaintIds)
+    ? snap.dirtyPaintIds.filter((id) => typeof id === 'string')
+    : [];
   state.dirtyInventario = Boolean(snap.dirtyInventario);
+  if (state.dirtyInventario && !state.dirtyPaintIds.length && state.inventario?.pinturas?.length) {
+    state.dirtyPaintIds = state.inventario.pinturas.map((p) => p.id);
+  }
   state.dirtyProyectos = snap.dirtyProyectos || {};
   state.pendingReview = snap.pendingReview || null;
   state.resolvedPinturas = Array.isArray(snap.resolvedPinturas)
@@ -360,6 +369,16 @@ export function scheduleSync() {
   }, 700);
 }
 
+function opcionesMergeInventario() {
+  return { deletedIds: state.deletedPaintIds, dirtyIds: state.dirtyPaintIds };
+}
+
+function limpiarSuciedadInventario() {
+  state.dirtyInventario = false;
+  state.deletedPaintIds = [];
+  state.dirtyPaintIds = [];
+}
+
 export async function flushSync() {
   if (state.demo || !state.token) {
     await persistLocal();
@@ -371,7 +390,7 @@ export async function flushSync() {
     if (state.dirtyInventario) {
       const current = await getJsonFile(state.token, 'inventario.json');
       const merged = documentoInventario(
-        mergeInventario(state.inventario, current?.json, { deletedIds: state.deletedPaintIds }),
+        mergeInventario(state.inventario, current?.json, opcionesMergeInventario()),
       );
       const remotoIgual = current?.json && inventariosMismasPinturas(merged, current.json)
         && state.deletedPaintIds.every((id) => !(current.json.pinturas || []).some((p) => p.id === id));
@@ -381,13 +400,12 @@ export async function flushSync() {
         const written = await writeJsonWithRetry(
           state.token,
           'inventario.json',
-          (remote) => documentoInventario(mergeInventario(state.inventario, remote, { deletedIds: state.deletedPaintIds })),
+          (remote) => documentoInventario(mergeInventario(state.inventario, remote, opcionesMergeInventario())),
           { message: 'Actualiza inventario' },
         );
         state.inventario = sanitizeInventario(written.json);
       }
-      state.dirtyInventario = false;
-      state.deletedPaintIds = [];
+      limpiarSuciedadInventario();
     }
     for (const id of Object.keys(state.dirtyProyectos)) {
       const local = state.proyectos[id];
@@ -418,7 +436,7 @@ export async function pullRemote() {
   const inv = await getJsonFile(state.token, 'inventario.json');
   if (inv?.json) {
     state.inventario = state.dirtyInventario
-      ? mergeInventario(state.inventario, inv.json, { deletedIds: state.deletedPaintIds })
+      ? mergeInventario(state.inventario, inv.json, opcionesMergeInventario())
       : sanitizeInventario(inv.json);
   }
   await pullPaleta();
@@ -601,13 +619,25 @@ export async function uploadSolicitud(solicitud) {
   return clean;
 }
 
+function firmaPintura(pintura) {
+  return JSON.stringify(documentoPintura(pintura));
+}
+
 export function saveInventarioLocal(pinturas, deletedIds = []) {
+  const prev = new Map((state.inventario.pinturas || []).map((p) => [p.id, p]));
+  const dirty = new Set(state.dirtyPaintIds || []);
+  for (const pintura of pinturas) {
+    const antes = prev.get(pintura.id);
+    if (!antes || firmaPintura(antes) !== firmaPintura(pintura)) dirty.add(pintura.id);
+  }
+  for (const id of deletedIds) dirty.delete(id);
   state.inventario = sanitizeInventario({
     schema_version: 1,
     actualizado: nowIso(),
     pinturas,
   });
   state.deletedPaintIds = [...new Set([...state.deletedPaintIds, ...deletedIds])];
+  state.dirtyPaintIds = [...dirty];
   state.dirtyInventario = true;
   scheduleSync();
   persistLocal();
