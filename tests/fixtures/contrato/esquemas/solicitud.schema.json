@@ -4,7 +4,8 @@
   "title": "solicitudes/<id>.json",
   "oneOf": [
     { "$ref": "#/definitions/solicitud_pinturas" },
-    { "$ref": "#/definitions/solicitud_guia" }
+    { "$ref": "#/definitions/solicitud_guia" },
+    { "$ref": "#/definitions/solicitud_paleta" }
   ],
   "definitions": {
     "solicitud_pinturas": {
@@ -107,6 +108,22 @@
           "type": "array",
           "items": { "$ref": "definiciones.json#/definitions/zona" }
         }
+      }
+    },
+    "solicitud_paleta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "id", "tipo", "creada", "inventario"],
+      "properties": {
+        "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+        "id": { "$ref": "definiciones.json#/definitions/id" },
+        "tipo": { "type": "string", "const": "paleta" },
+        "creada": { "$ref": "definiciones.json#/definitions/fecha" },
+        "inventario": {
+          "type": "array",
+          "items": { "$ref": "definiciones.json#/definitions/pintura" }
+        },
+        "notas": { "type": "string" }
       }
     }
   }

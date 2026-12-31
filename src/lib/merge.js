@@ -4,32 +4,44 @@ function byTime(a, b) {
   return String(a || '').localeCompare(String(b || ''));
 }
 
+function pinturasPorId(pinturas) {
+  const map = new Map();
+  for (const p of pinturas || []) {
+    if (p?.id) map.set(p.id, p);
+  }
+  return map;
+}
+
+export function inventariosMismasPinturas(a, b) {
+  const left = documentoInventario(a || {});
+  const right = documentoInventario(b || {});
+  const norm = (inv) => JSON.stringify(
+    [...inv.pinturas].sort((x, y) => String(x.id).localeCompare(String(y.id))),
+  );
+  return norm(left) === norm(right);
+}
+
 export function mergeInventario(local, remote, { deletedIds = [] } = {}) {
   const loc = sanitizeInventario(local || {});
   const rem = sanitizeInventario(remote || {});
   const deleted = new Set(deletedIds);
-  const map = new Map();
-  for (const p of rem.pinturas) {
-    if (!deleted.has(p.id)) map.set(p.id, p);
-  }
+  const localMap = pinturasPorId(loc.pinturas);
+  const remoteMap = pinturasPorId(rem.pinturas);
   const localNewer = byTime(loc.actualizado, rem.actualizado) >= 0;
-  for (const p of loc.pinturas) {
-    if (deleted.has(p.id)) {
-      map.delete(p.id);
-      continue;
-    }
-    if (!map.has(p.id) || localNewer) map.set(p.id, p);
-  }
-  if (!localNewer) {
-    for (const p of loc.pinturas) {
-      if (!deleted.has(p.id) && !map.has(p.id)) map.set(p.id, p);
-    }
+  const ids = new Set([...remoteMap.keys(), ...localMap.keys()]);
+  const pinturas = [];
+  for (const id of ids) {
+    if (deleted.has(id)) continue;
+    const locP = localMap.get(id);
+    const remP = remoteMap.get(id);
+    if (locP && remP) pinturas.push(localNewer ? locP : remP);
+    else pinturas.push(locP || remP);
   }
   const actualizado = byTime(loc.actualizado, rem.actualizado) >= 0 ? loc.actualizado : rem.actualizado;
   return documentoInventario({
     schema_version: 1,
     actualizado: actualizado || nowIso(),
-    pinturas: [...map.values()],
+    pinturas,
   });
 }
 

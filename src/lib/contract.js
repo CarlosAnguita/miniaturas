@@ -2,6 +2,8 @@ export const SCHEMA_VERSION = 1;
 export const ID_RE = /^[a-z0-9-]{3,64}$/;
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 export const TIPOS_PINTURA = ['acrilica', 'lavado', 'contrast', 'metalica', 'imprimacion', 'otra'];
+export const GAMAS = ['base', 'layer', 'shade', 'contrast', 'tecnica', 'general', 'imprimacion', 'barniz'];
+export const TIPOS_SOLICITUD = ['pinturas', 'guia', 'paleta'];
 export const ROLES = ['dominante', 'secundario', 'acento', 'otro'];
 export const CONFIANZAS = ['alta', 'media', 'baja'];
 export const MATERIALES = ['armadura', 'tela', 'piel', 'metal', 'cuero', 'peana', 'otro'];
@@ -22,6 +24,21 @@ export const ETIQUETAS_TIPO = {
   imprimacion: 'Imprimación',
   otra: 'Otra',
 };
+
+export const ETIQUETAS_GAMA = {
+  base: 'Base',
+  layer: 'Layer',
+  shade: 'Shade',
+  contrast: 'Contrast',
+  tecnica: 'Técnica',
+  general: 'General',
+  imprimacion: 'Imprimación',
+  barniz: 'Barniz',
+  '': 'Sin clasificar',
+};
+
+const CAMPOS_PINTURA = new Set(['id', 'nombre', 'marca', 'color', 'tipo', 'gama', 'notas']);
+const CLAVES_PELIGROSAS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const ETIQUETAS_FASE = {
   imprimacion: 'Imprimación',
@@ -126,6 +143,28 @@ export function sanitizeForma(forma) {
   return null;
 }
 
+export function gamaValida(value) {
+  return GAMAS.includes(value) ? value : '';
+}
+
+export function gamaDeducida(pintura) {
+  const stored = gamaValida(pintura?.gama);
+  if (stored) return stored;
+  if (pintura?.tipo === 'lavado') return 'shade';
+  if (pintura?.tipo === 'contrast') return 'contrast';
+  if (pintura?.tipo === 'imprimacion') return 'imprimacion';
+  return '';
+}
+
+function copiarCamposDesconocidos(raw, dest) {
+  if (!raw || typeof raw !== 'object') return dest;
+  for (const [clave, valor] of Object.entries(raw)) {
+    if (CAMPOS_PINTURA.has(clave) || CLAVES_PELIGROSAS.has(clave)) continue;
+    dest[clave] = valor;
+  }
+  return dest;
+}
+
 export function sanitizePintura(raw, { requireId = true } = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const color = normalizeColor(raw.color);
@@ -140,8 +179,10 @@ export function sanitizePintura(raw, { requireId = true } = {}) {
   };
   if (requireId && !pintura.id) return null;
   if (typeof raw.marca === 'string' && raw.marca.trim()) pintura.marca = raw.marca.trim();
+  const gama = gamaValida(raw.gama);
+  if (gama) pintura.gama = gama;
   if (typeof raw.notas === 'string' && raw.notas.trim()) pintura.notas = raw.notas.trim();
-  return pintura;
+  return copiarCamposDesconocidos(raw, pintura);
 }
 
 export function sanitizeInventario(raw) {
@@ -271,7 +312,7 @@ export function sanitizeLuz(raw) {
 
 export function sanitizeSolicitud(raw) {
   if (!raw || typeof raw !== 'object' || !isId(raw.id)) return null;
-  if (raw.tipo !== 'pinturas' && raw.tipo !== 'guia') return null;
+  if (!TIPOS_SOLICITUD.includes(raw.tipo)) return null;
   const inventario = Array.isArray(raw.inventario)
     ? raw.inventario.map((p) => sanitizePintura(p)).filter(Boolean)
     : [];
@@ -282,6 +323,11 @@ export function sanitizeSolicitud(raw) {
     creada: fechaOrNow(raw.creada),
     inventario,
   };
+  if (raw.tipo === 'paleta') {
+    const sol = { ...base };
+    if (typeof raw.notas === 'string' && raw.notas.trim()) sol.notas = raw.notas.trim();
+    return sol;
+  }
   if (raw.tipo === 'pinturas') {
     const fotos = Array.isArray(raw.fotos) ? raw.fotos.filter(isFotoPath) : [];
     if (fotos.length < 1) return null;
@@ -357,6 +403,8 @@ export function sanitizeRespuestaPinturas(raw) {
           };
           if (typeof p.nombre === 'string' && p.nombre.trim()) item.nombre = p.nombre.trim();
           if (typeof p.marca === 'string' && p.marca.trim()) item.marca = p.marca.trim();
+          const gama = gamaValida(p.gama);
+          if (gama) item.gama = gama;
           if (typeof p.duda === 'string' && p.duda.trim()) item.duda = p.duda.trim();
           if (isFotoPath(p.foto)) item.foto = p.foto;
           const punto = sanitizePunto(p.punto);
@@ -432,7 +480,7 @@ export function sanitizeRespuestaGuia(raw) {
 
 export function sanitizeRespuesta(raw) {
   if (!raw || typeof raw !== 'object' || !isId(raw.solicitud_id)) return null;
-  if (raw.tipo !== 'pinturas' && raw.tipo !== 'guia') return null;
+  if (!TIPOS_SOLICITUD.includes(raw.tipo)) return null;
   const estado = raw.estado === 'error' ? 'error' : raw.estado === 'ok' ? 'ok' : null;
   if (!estado) return null;
   const base = {
@@ -449,6 +497,11 @@ export function sanitizeRespuesta(raw) {
   }
   if (raw.tipo === 'pinturas') {
     return { ...base, pinturas: sanitizeRespuestaPinturas(raw) };
+  }
+  if (raw.tipo === 'paleta') {
+    const out = { ...base };
+    if (typeof raw.mensaje === 'string' && raw.mensaje.trim()) out.mensaje = raw.mensaje.trim();
+    return out;
   }
   const guia = sanitizeRespuestaGuia(raw);
   if (!guia.pasos.length) return null;
@@ -472,8 +525,9 @@ export function documentoPintura(raw) {
   if (!p) return null;
   const out = { id: p.id, nombre: p.nombre, color: p.color, tipo: p.tipo };
   if (p.marca) out.marca = p.marca;
+  if (p.gama) out.gama = p.gama;
   if (p.notas) out.notas = p.notas;
-  return out;
+  return copiarCamposDesconocidos(p, out);
 }
 
 export function documentoInventario(raw) {

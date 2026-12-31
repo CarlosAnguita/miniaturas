@@ -2,15 +2,15 @@ import { SCHEMA_VERSION, nowIso } from './contract.js';
 import { makeBottlesJpeg, makeFigureJpeg } from './photos.js';
 
 export const DEMO_PINTURAS = [
-  { id: 'demo-imp-negra', nombre: 'Negro imprimación', marca: 'Ejemplo', color: '#1a1a1a', tipo: 'imprimacion' },
-  { id: 'demo-verde-base', nombre: 'Verde bosque', marca: 'Ejemplo', color: '#2f5d50', tipo: 'acrilica' },
-  { id: 'demo-verde-luz', nombre: 'Verde hoja', marca: 'Ejemplo', color: '#6f9b6a', tipo: 'acrilica' },
-  { id: 'demo-rojo', nombre: 'Rojo estandarte', marca: 'Ejemplo', color: '#8c302a', tipo: 'acrilica' },
-  { id: 'demo-piel', nombre: 'Piel media', marca: 'Ejemplo', color: '#c49a7a', tipo: 'acrilica' },
-  { id: 'demo-metal', nombre: 'Acero', marca: 'Ejemplo', color: '#9aa0a8', tipo: 'metalica' },
-  { id: 'demo-lavado', nombre: 'Lavado tierra', marca: 'Ejemplo', color: '#5a4030', tipo: 'lavado' },
-  { id: 'demo-hueso', nombre: 'Hueso', marca: 'Ejemplo', color: '#e6d3b0', tipo: 'acrilica' },
-  { id: 'demo-marron', nombre: 'Marrón tierra', marca: 'Ejemplo', color: '#6b4a32', tipo: 'acrilica' },
+  { id: 'demo-imp-negra', nombre: 'Negro imprimación', marca: 'Ejemplo', color: '#1a1a1a', tipo: 'imprimacion', gama: 'imprimacion' },
+  { id: 'demo-verde-base', nombre: 'Verde bosque', marca: 'Ejemplo', color: '#2f5d50', tipo: 'acrilica', gama: 'base' },
+  { id: 'demo-verde-luz', nombre: 'Verde hoja', marca: 'Ejemplo', color: '#6f9b6a', tipo: 'acrilica', gama: 'layer' },
+  { id: 'demo-rojo', nombre: 'Rojo estandarte', marca: 'Ejemplo', color: '#8c302a', tipo: 'acrilica', gama: 'base' },
+  { id: 'demo-piel', nombre: 'Piel media', marca: 'Ejemplo', color: '#c49a7a', tipo: 'acrilica', gama: 'base' },
+  { id: 'demo-metal', nombre: 'Acero', marca: 'Ejemplo', color: '#9aa0a8', tipo: 'metalica', gama: 'general' },
+  { id: 'demo-lavado', nombre: 'Lavado tierra', marca: 'Ejemplo', color: '#5a4030', tipo: 'lavado', gama: 'shade' },
+  { id: 'demo-hueso', nombre: 'Hueso', marca: 'Ejemplo', color: '#e6d3b0', tipo: 'acrilica', gama: 'layer' },
+  { id: 'demo-marron', nombre: 'Marrón tierra', marca: 'Ejemplo', color: '#6b4a32', tipo: 'acrilica', gama: 'base' },
 ];
 
 export function demoInventario() {
@@ -28,6 +28,7 @@ export function demoClasificacion(foto = 'fotos/demo-botes.jpg') {
       marca: 'Ejemplo',
       color: '#8c302a',
       tipo: 'acrilica',
+      gama: 'base',
       confianza: 'alta',
       foto,
       punto: [0.18, 0.58],
@@ -38,6 +39,7 @@ export function demoClasificacion(foto = 'fotos/demo-botes.jpg') {
       marca: 'Ejemplo',
       color: '#c4a15a',
       tipo: 'acrilica',
+      gama: 'layer',
       confianza: 'media',
       duda: 'La etiqueta se lee mal: podría ser ocre o hueso.',
       foto,
@@ -48,6 +50,7 @@ export function demoClasificacion(foto = 'fotos/demo-botes.jpg') {
       marca: 'Ejemplo',
       color: '#2f5490',
       tipo: 'lavado',
+      gama: 'shade',
       confianza: 'baja',
       duda: 'El tapón tapa el nombre. Confirma el color y el tipo.',
       foto,
@@ -58,11 +61,88 @@ export function demoClasificacion(foto = 'fotos/demo-botes.jpg') {
       marca: 'Ejemplo',
       color: '#6f9b6a',
       tipo: 'acrilica',
+      gama: 'layer',
       confianza: 'alta',
       foto,
       punto: [0.82, 0.58],
     },
   ];
+}
+
+export function demoPaleta({ inventarioActualizado, solicitudId } = {}) {
+  const actualizado = nowIso();
+  const paleta = {
+    schema_version: SCHEMA_VERSION,
+    actualizado,
+    inventario_actualizado: inventarioActualizado || actualizado,
+    valoracion:
+      'Tienes una base útil para una figura de práctica: verdes de capa, un rojo de acento, piel, metal y un lavado tierra.\n\nFaltan luces cálidas y un tono intermedio de rojo. El metal se sostiene, pero no hay un dorado propio.',
+    fortalezas: [
+      'Hay una rampa verde usable: Verde bosque y Verde hoja.',
+      'La piel media y el hueso permiten luces de cara.',
+      'El lavado tierra sirve para sombras de tela, piel y metal.',
+    ],
+    carencias: [
+      {
+        falta: 'Un rojo más claro para luces del escudo',
+        por_que: 'Rojo estandarte solo cubre la base; las luces quedarían planas.',
+        sugerencia: 'Añade un rojo anaranjado de layer o mezcla Rojo estandarte con Hueso.',
+      },
+      {
+        falta: 'Un dorado',
+        por_que: 'El borde del escudo pide un metal cálido distinto del Acero.',
+        sugerencia: 'Si no lo compras, usa Acero y encima un velo de lavado tierra.',
+      },
+    ],
+    rampas: [
+      {
+        id: 'rampa-verde-capa',
+        nombre: 'Capa verde',
+        pasos: ['demo-verde-base', 'demo-verde-luz'],
+        sombra: 'demo-lavado',
+        nota: 'Sombra con lavado tierra en los pliegues; luz con Verde hoja.',
+      },
+      {
+        id: 'rampa-piel',
+        nombre: 'Piel',
+        pasos: ['demo-piel', 'demo-hueso'],
+        sombra: 'demo-lavado',
+        nota: 'Base de Piel media y luces mezclando Hueso.',
+      },
+      {
+        id: 'rampa-tierra',
+        nombre: 'Tierra y peana',
+        pasos: ['demo-marron', 'demo-hueso'],
+        sombra: 'demo-lavado',
+        nota: 'Marrón tierra en la peana; Hueso solo en el canto iluminado.',
+      },
+    ],
+    ideas: [
+      {
+        id: 'idea-bosque',
+        nombre: 'Explorador del bosque',
+        descripcion: 'Capa verde dominante, escudo rojo y metal frío en arma y casco. La cara queda como foco.',
+        colores: [
+          { rol: 'dominante', pintura_id: 'demo-verde-base', explicacion: 'La capa ocupa la mayor superficie y unifica la figura.' },
+          { rol: 'secundario', pintura_id: 'demo-rojo', explicacion: 'El rojo se limita al escudo para no competir con la cara.' },
+          { rol: 'acento', pintura_id: 'demo-metal', explicacion: 'Acero en arma, casco y un borde discreto.' },
+          { rol: 'otro', pintura_id: 'demo-piel', explicacion: 'Piel media en cara y manos, con luces de Hueso.' },
+        ],
+      },
+      {
+        id: 'idea-tierra',
+        nombre: 'Guardia de camino',
+        descripcion: 'Marrón y hueso como base terrosa, verde solo en un detalle de tela y metal en el equipo.',
+        colores: [
+          { rol: 'dominante', pintura_id: 'demo-marron', explicacion: 'El marrón tierra cubre correajes y peana.' },
+          { rol: 'secundario', pintura_id: 'demo-hueso', explicacion: 'Hueso en tela interior y luces cálidas.' },
+          { rol: 'acento', pintura_id: 'demo-verde-luz', explicacion: 'Un toque de Verde hoja en un pañuelo o vaina.' },
+        ],
+      },
+    ],
+  };
+  if (solicitudId) paleta.solicitud_id = solicitudId;
+  return paleta;
 }
 
 export function demoGuiaRespuesta(solicitudId) {

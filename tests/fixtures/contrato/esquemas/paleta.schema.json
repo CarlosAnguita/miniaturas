@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "paleta.schema.json",
+  "title": "paleta.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "actualizado",
+    "inventario_actualizado",
+    "valoracion",
+    "fortalezas",
+    "carencias",
+    "rampas",
+    "ideas"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+    "actualizado": { "$ref": "definiciones.json#/definitions/fecha" },
+    "inventario_actualizado": { "$ref": "definiciones.json#/definitions/fecha" },
+    "solicitud_id": { "$ref": "definiciones.json#/definitions/id" },
+    "valoracion": { "type": "string" },
+    "fortalezas": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "carencias": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["falta", "por_que"],
+        "properties": {
+          "falta": { "type": "string", "minLength": 1 },
+          "por_que": { "type": "string", "minLength": 1 },
+          "sugerencia": { "type": "string" }
+        }
+      }
+    },
+    "rampas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "nombre", "pasos"],
+        "properties": {
+          "id": { "$ref": "definiciones.json#/definitions/id" },
+          "nombre": { "type": "string", "minLength": 1 },
+          "pasos": {
+            "type": "array",
+            "minItems": 2,
+            "items": { "$ref": "definiciones.json#/definitions/id" }
+          },
+          "sombra": { "$ref": "definiciones.json#/definitions/id" },
+          "nota": { "type": "string" }
+        }
+      }
+    },
+    "ideas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "nombre", "descripcion", "colores"],
+        "properties": {
+          "id": { "$ref": "definiciones.json#/definitions/id" },
+          "nombre": { "type": "string", "minLength": 1 },
+          "descripcion": { "type": "string" },
+          "colores": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rol", "pintura_id", "explicacion"],
+              "properties": {
+                "rol": { "$ref": "definiciones.json#/definitions/rol_color" },
+                "pintura_id": { "$ref": "definiciones.json#/definitions/id" },
+                "explicacion": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

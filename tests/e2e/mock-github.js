@@ -34,6 +34,13 @@ export function createGitHubMock(options = {}) {
   if (options.seedInventario !== false) {
     putText(files, 'inventario.json', readFileSync(path.join(ejemplos, 'inventario.json'), 'utf8'));
   }
+  if (options.seedPaleta) {
+    const paleta = options.paleta || JSON.parse(readFileSync(path.join(ejemplos, 'paleta.json'), 'utf8'));
+    putText(files, 'paleta.json', `${JSON.stringify(paleta, null, 2)}\n`);
+  }
+  if (options.inventario) {
+    putText(files, 'inventario.json', `${JSON.stringify(options.inventario, null, 2)}\n`);
+  }
 
   function list(prefix) {
     const items = [];
@@ -75,6 +82,42 @@ export function createGitHubMock(options = {}) {
         estado: 'error',
         mensaje: 'Las fotos están tan oscuras que no se distinguen las zonas.',
       };
+    } else if (sol.tipo === 'paleta') {
+      const paleta = {
+        schema_version: 1,
+        actualizado: new Date().toISOString(),
+        inventario_actualizado: new Date().toISOString(),
+        solicitud_id: sol.id,
+        valoracion: 'Paleta de prueba generada por el mock.\n\nSirve para comprobar la recarga.',
+        fortalezas: ['Hay pinturas suficientes para una prueba.'],
+        carencias: [{ falta: 'Un color de luces', por_que: 'La prueba necesita una carencia.' }],
+        rampas: [{
+          id: 'rampa-mock',
+          nombre: 'Rampa mock',
+          pasos: (sol.inventario || []).slice(0, 2).map((p) => p.id).filter(Boolean),
+          nota: 'Rampa generada en la prueba.',
+        }].filter((r) => r.pasos.length >= 2),
+        ideas: [{
+          id: 'idea-mock',
+          nombre: 'Idea mock',
+          descripcion: 'Idea de prueba.',
+          colores: [{
+            rol: 'dominante',
+            pintura_id: (sol.inventario || [])[0]?.id || 'rojo-base-01',
+            explicacion: 'Color de prueba.',
+          }],
+        }],
+      };
+      if (paleta.rampas[0] && (sol.inventario || [])[0]) paleta.rampas[0].sombra = sol.inventario[0].id;
+      putText(files, 'paleta.json', `${JSON.stringify(paleta, null, 2)}\n`);
+      resp = {
+        schema_version: 1,
+        solicitud_id: sol.id,
+        tipo: 'paleta',
+        creada: new Date().toISOString(),
+        estado: 'ok',
+        mensaje: 'Paleta actualizada.',
+      };
     } else if (sol.tipo === 'pinturas') {
       const dup = (sol.inventario || []).find((p) => p.id === 'rojo-base-01');
       resp = {
@@ -89,6 +132,7 @@ export function createGitHubMock(options = {}) {
             marca: 'Taller Norte',
             color: '#8b1e1e',
             tipo: 'acrilica',
+            gama: 'base',
             confianza: 'alta',
             foto: sol.fotos[0],
             punto: [0.31, 0.54],

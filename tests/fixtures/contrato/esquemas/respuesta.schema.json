@@ -5,7 +5,8 @@
   "oneOf": [
     { "$ref": "#/definitions/respuesta_error" },
     { "$ref": "#/definitions/respuesta_pinturas" },
-    { "$ref": "#/definitions/respuesta_guia" }
+    { "$ref": "#/definitions/respuesta_guia" },
+    { "$ref": "#/definitions/respuesta_paleta" }
   ],
   "definitions": {
     "respuesta_error": {
@@ -15,7 +16,7 @@
       "properties": {
         "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
         "solicitud_id": { "$ref": "definiciones.json#/definitions/id" },
-        "tipo": { "type": "string", "enum": ["pinturas", "guia"] },
+        "tipo": { "type": "string", "enum": ["pinturas", "guia", "paleta"] },
         "creada": { "$ref": "definiciones.json#/definitions/fecha" },
         "estado": { "type": "string", "const": "error" },
         "mensaje": { "type": "string", "minLength": 1 }
@@ -30,6 +31,7 @@
         "marca": { "type": "string", "minLength": 1 },
         "color": { "$ref": "definiciones.json#/definitions/color" },
         "tipo": { "$ref": "definiciones.json#/definitions/tipo_pintura" },
+        "gama": { "$ref": "definiciones.json#/definitions/gama_pintura" },
         "confianza": { "type": "string", "enum": ["alta", "media", "baja"] },
         "duda": { "type": "string" },
         "foto": { "$ref": "definiciones.json#/definitions/ruta_foto" },
@@ -240,6 +242,19 @@
           "minItems": 1,
           "items": { "$ref": "#/definitions/paso" }
         }
+      }
+    },
+    "respuesta_paleta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "solicitud_id", "tipo", "creada", "estado"],
+      "properties": {
+        "schema_version": { "$ref": "definiciones.json#/definitions/schema_version" },
+        "solicitud_id": { "$ref": "definiciones.json#/definitions/id" },
+        "tipo": { "type": "string", "const": "paleta" },
+        "creada": { "$ref": "definiciones.json#/definitions/fecha" },
+        "estado": { "type": "string", "const": "ok" },
+        "mensaje": { "type": "string" }
       }
     }
   }
